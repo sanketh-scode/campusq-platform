@@ -3,6 +3,7 @@ package com.campusq.exception;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -99,6 +100,15 @@ public class GlobalExceptionHandler {
         return buildResponse(
                 HttpStatus.CONFLICT,
                 "Request conflicts with existing data or database constraints"
+        );
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, Object>> handleLockTimeout(PessimisticLockingFailureException exception) {
+        log.warn("Concurrent lock contention: {}", exception.getMessage());
+        return buildResponse(
+                HttpStatus.CONFLICT,
+                "High traffic on this item right now. Please try again in a moment."
         );
     }
 

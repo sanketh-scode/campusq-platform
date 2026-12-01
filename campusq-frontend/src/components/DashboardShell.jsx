@@ -1,7 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { campusqApi } from '../api/apiClient';
+import {
+  BellIcon,
+  BuildingIcon,
+  LogoutIcon,
+  MenuIcon,
+  MoonIcon,
+  SearchIcon,
+  SunIcon,
+} from './Icons';
 
 export default function DashboardShell({
   navItems,
@@ -11,15 +21,18 @@ export default function DashboardShell({
   subtitle,
   roleLabel,
   extraHeaderSlot = null,
+  globalSearchProps = null,
   children,
 }) {
   const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openNotifs, setOpenNotifs] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const notifRef = useRef(null);
 
   const loadUnread = async () => {
     if (!user) return;
@@ -27,7 +40,7 @@ export default function DashboardShell({
       const res = await campusqApi.getUnreadNotificationCount();
       setUnreadCount(res?.unreadCount || 0);
     } catch {
-      // Ignore polling failures
+      // Ignore background polling errors
     }
   };
 
@@ -45,9 +58,21 @@ export default function DashboardShell({
   useEffect(() => {
     if (!user) return;
     loadUnread();
-    const timer = setInterval(loadUnread, 20000);
+    const timer = setInterval(() => {
+      if (!document.hidden) loadUnread();
+    }, 25000);
     return () => clearInterval(timer);
   }, [user]);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setOpenNotifs(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   const handleToggleNotifs = () => {
     const next = !openNotifs;
@@ -87,15 +112,25 @@ export default function DashboardShell({
     .map((p) => p[0].toUpperCase())
     .join('');
 
+  const mobileQuickItems = navItems.slice(0, 4);
+
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
+      {mobileOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Main navigation">
         <div>
           <div className="sidebar-brand">
             <div className="sidebar-logo">Q</div>
             <div>
               <div className="sidebar-brand-title">CampusQ</div>
-              <div className="sidebar-brand-sub">Campus Services Platform</div>
+              <div className="sidebar-brand-sub">Campus Commerce OS</div>
             </div>
           </div>
 
@@ -111,7 +146,7 @@ export default function DashboardShell({
                 }}
               >
                 <span className="sidebar-item-left">
-                  <span>{item.icon}</span>
+                  <span className="sidebar-item-icon">{item.icon}</span>
                   <span>{item.label}</span>
                 </span>
                 {item.badge !== undefined && item.badge !== null && item.badge > 0 && (
@@ -125,7 +160,10 @@ export default function DashboardShell({
         <div className="sidebar-footer">
           {user?.collegeCode && (
             <div className="sidebar-college-card">
-              <div className="sidebar-college-code">🏫 {user.collegeCode}</div>
+              <div className="sidebar-college-code">
+                <BuildingIcon size={14} />
+                <span>{user.collegeCode}</span>
+              </div>
               <div className="sidebar-college-name">
                 {user.collegeName || 'Campus Services'}
               </div>
@@ -133,7 +171,7 @@ export default function DashboardShell({
           )}
           <button type="button" className="sidebar-item" onClick={handleLogout}>
             <span className="sidebar-item-left">
-              <span>🚪</span>
+              <LogoutIcon size={17} />
               <span>Log Out</span>
             </span>
           </button>
@@ -142,14 +180,14 @@ export default function DashboardShell({
 
       <div className="shell-main">
         <header className="top-header">
-          <div className="row-gap">
+          <div className="row-gap" style={{ flex: 1, minWidth: 220 }}>
             <button
               type="button"
               className="mobile-menu-btn"
               onClick={() => setMobileOpen((o) => !o)}
-              aria-label="Toggle menu"
+              aria-label="Toggle navigation menu"
             >
-              ☰
+              <MenuIcon size={18} />
             </button>
             <div className="top-greeting">
               <h1>{greeting}</h1>
@@ -157,21 +195,46 @@ export default function DashboardShell({
             </div>
           </div>
 
+          {globalSearchProps && (
+            <div className="header-search-wrap">
+              <SearchIcon size={15} className="header-search-icon" />
+              <input
+                type="search"
+                className="header-search-input"
+                placeholder={globalSearchProps.placeholder || 'Search...'}
+                value={globalSearchProps.value}
+                onChange={(e) => globalSearchProps.onChange(e.target.value)}
+                aria-label={globalSearchProps.placeholder || 'Search'}
+              />
+            </div>
+          )}
+
           <div className="top-actions">
             {extraHeaderSlot}
 
             <span className="role-pill">
-              {roleLabel || (user?.role === 'STAFF' ? '★ Staff Priority' : user?.role)}
+              {roleLabel || (user?.role === 'STAFF' ? 'Staff Priority' : user?.role)}
             </span>
 
-            <div className="notif-wrap">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={toggleTheme}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              aria-label="Toggle color theme"
+            >
+              {theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
+            </button>
+
+            <div className="notif-wrap" ref={notifRef}>
               <button
                 type="button"
                 className="notif-btn"
                 onClick={handleToggleNotifs}
                 aria-label="Notifications"
+                aria-expanded={openNotifs}
               >
-                <span>🔔</span>
+                <BellIcon size={17} />
                 {unreadCount > 0 && <span className="notif-count">{unreadCount}</span>}
               </button>
 
@@ -201,7 +264,7 @@ export default function DashboardShell({
                         onClick={() => !n.read && handleMarkRead(n.id)}
                       >
                         <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>{n.title}</div>
-                        <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
+                        <div className="muted" style={{ fontSize: '0.8rem', marginTop: 2 }}>
                           {n.message}
                         </div>
                       </div>
@@ -213,12 +276,29 @@ export default function DashboardShell({
 
             <div className="avatar-pill">
               <span className="avatar-circle">{initials}</span>
-              <span>{user?.fullName}</span>
+              <span className="avatar-name">{user?.fullName}</span>
             </div>
           </div>
         </header>
 
         <main className="shell-content">{children}</main>
+
+        <nav className="mobile-bottom-nav" aria-label="Quick mobile navigation">
+          {mobileQuickItems.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={`mobile-bottom-item ${activeKey === item.key ? 'active' : ''}`}
+              onClick={() => onSelectNav(item.key)}
+            >
+              <span className="mobile-bottom-icon">
+                {item.icon}
+                {item.badge > 0 && <span className="mobile-bottom-dot">{item.badge}</span>}
+              </span>
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
       </div>
     </div>
   );

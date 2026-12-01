@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { campusqApi } from '../api/apiClient';
 import { fileToBase64DataUrl } from '../data/sampleCatalog';
+import { EyeIcon } from '../components/Icons';
 
 const ALL_CATEGORIES = ['CANTEEN', 'XEROX', 'STATIONERY', 'OTHER'];
 
 export default function VendorRegisterPage() {
   const navigate = useNavigate();
   const [colleges, setColleges] = useState([]);
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState({
     fullName: '',
     email: '',
@@ -95,8 +97,18 @@ export default function VendorRegisterPage() {
 
   return (
     <div className="auth-bg">
-      <div className="auth-card-glass" style={{ maxWidth: 560 }}>
-        <h1 style={{ margin: '0 0 4px', fontSize: '1.45rem' }}>Vendor Registration</h1>
+      <div className="auth-card-glass" style={{ maxWidth: 580 }}>
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <Link to="/" className="row-gap" style={{ gap: 8, textDecoration: 'none', color: 'var(--text)' }}>
+            <span className="brand-badge" style={{ width: 28, height: 28, fontSize: '0.85rem' }}>Q</span>
+            <strong>CampusQ</strong>
+          </Link>
+          <Link to="/login" className="admin-subtle-link">
+            Sign in
+          </Link>
+        </div>
+
+        <h1 style={{ margin: '6px 0 4px', fontSize: '1.45rem' }}>Vendor Registration</h1>
         <p className="muted" style={{ margin: '0 0 18px' }}>
           Register your campus shop &amp; upload your UPI QR scanner so students can pay online.
         </p>
@@ -129,14 +141,25 @@ export default function VendorRegisterPage() {
 
             <div className="form-group">
               <label>Password (min 8 chars)</label>
-              <input
-                type="password"
-                className="input"
-                minLength={8}
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-                required
-              />
+              <div className="password-wrap">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  className="input"
+                  style={{ paddingRight: 38 }}
+                  minLength={8}
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <EyeIcon size={17} off={showPassword} />
+                </button>
+              </div>
             </div>
           </div>
 

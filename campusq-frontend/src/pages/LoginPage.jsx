@@ -1,7 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth, getHomePathForRole } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { campusqApi } from '../api/apiClient';
+import {
+  ClockIcon,
+  EyeIcon,
+  MoonIcon,
+  ShieldIcon,
+  StoreIcon,
+  SunIcon,
+  UserIcon,
+  UtensilsIcon,
+} from '../components/Icons';
 
 const ROLE_META = {
   STUDENT_STAFF: {
@@ -25,16 +36,17 @@ const ALL_CATEGORIES = ['CANTEEN', 'XEROX', 'STATIONERY', 'OTHER'];
 
 export default function LoginPage() {
   const { login, loginWithGoogle, completeGoogleRegistration } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const googleBtnRef = useRef(null);
 
   const [selectedPortal, setSelectedPortal] = useState('STUDENT_STAFF');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Google Sign-In completion modal for new Google users
   const [googlePending, setGooglePending] = useState(null);
   const [colleges, setColleges] = useState([]);
   const [googleForm, setGoogleForm] = useState({
@@ -54,6 +66,7 @@ export default function LoginPage() {
     if (!googleClientId || selectedPortal === 'ADMIN' || !googleBtnRef.current) return;
 
     let attempts = 0;
+    let timer;
     const initGoogle = () => {
       if (!window.google?.accounts?.id || !googleBtnRef.current) {
         if (attempts < 25) {
@@ -100,7 +113,7 @@ export default function LoginPage() {
       });
     };
 
-    let timer = setTimeout(initGoogle, 100);
+    timer = setTimeout(initGoogle, 100);
     return () => clearTimeout(timer);
   }, [googleClientId, selectedPortal]);
 
@@ -147,11 +160,22 @@ export default function LoginPage() {
     <div className="auth-bg">
       <div className="auth-split">
         <div className="auth-hero">
-          <div className="auth-hero-pill">
-            <span className="brand-badge" style={{ width: 22, height: 22, fontSize: '0.75rem', borderRadius: 6 }}>
-              Q
-            </span>
-            CampusQ Platform
+          <div className="row-between" style={{ marginBottom: 14 }}>
+            <Link to="/" className="auth-hero-pill" style={{ marginBottom: 0, textDecoration: 'none' }}>
+              <span className="brand-badge" style={{ width: 22, height: 22, fontSize: '0.75rem', borderRadius: 6 }}>
+                Q
+              </span>
+              CampusQ Platform
+            </Link>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              style={{ background: 'rgba(255,255,255,0.14)', borderColor: 'rgba(255,255,255,0.25)', color: '#fff' }}
+            >
+              {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+            </button>
           </div>
           <h1>Skip Campus Queues. Pick Up on Your Turn.</h1>
           <p>
@@ -160,15 +184,15 @@ export default function LoginPage() {
           </p>
           <div className="auth-feature-list">
             <div className="auth-feature-item">
-              <span>🍽️</span>
+              <UtensilsIcon size={17} />
               <span>Canteen, Xerox PDF printing, Stationery &amp; more</span>
             </div>
             <div className="auth-feature-item">
-              <span>🎫</span>
+              <ClockIcon size={17} />
               <span>Live token updates + Staff priority queue</span>
             </div>
             <div className="auth-feature-item">
-              <span>🔒</span>
+              <ShieldIcon size={17} />
               <span>College-isolated accounts &amp; verified shop payments</span>
             </div>
           </div>
@@ -188,7 +212,9 @@ export default function LoginPage() {
               className={`role-option ${selectedPortal === 'STUDENT_STAFF' ? 'active' : ''}`}
               onClick={() => setSelectedPortal('STUDENT_STAFF')}
             >
-              <span className="role-option-title">🎓 Student / Staff</span>
+              <span className="role-option-title">
+                <UserIcon size={15} /> Student / Staff
+              </span>
               <span className="role-option-sub">Order &amp; track tokens</span>
             </button>
 
@@ -197,7 +223,9 @@ export default function LoginPage() {
               className={`role-option ${selectedPortal === 'VENDOR' ? 'active' : ''}`}
               onClick={() => setSelectedPortal('VENDOR')}
             >
-              <span className="role-option-title">🏪 Vendor</span>
+              <span className="role-option-title">
+                <StoreIcon size={15} /> Vendor
+              </span>
               <span className="role-option-sub">Manage shop &amp; queue</span>
             </button>
           </div>
@@ -220,15 +248,26 @@ export default function LoginPage() {
 
             <div className="form-group">
               <label htmlFor="password">Password</label>
-              <input
-                id="password"
-                type="password"
-                className="input"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
+              <div className="password-wrap">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="input"
+                  style={{ paddingRight: 38 }}
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle-btn"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <EyeIcon size={17} off={showPassword} />
+                </button>
+              </div>
             </div>
 
             <button
@@ -269,7 +308,7 @@ export default function LoginPage() {
               </p>
             )}
 
-            <div>
+            <div className="row-between" style={{ justifyContent: 'center', gap: 14 }}>
               {selectedPortal === 'ADMIN' ? (
                 <button
                   type="button"
@@ -287,6 +326,9 @@ export default function LoginPage() {
                   College Admin? Sign in here
                 </button>
               )}
+              <Link to="/" className="admin-subtle-link">
+                Back to Home
+              </Link>
             </div>
           </div>
         </div>

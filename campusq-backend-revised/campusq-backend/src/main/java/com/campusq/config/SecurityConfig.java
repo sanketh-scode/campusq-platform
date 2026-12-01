@@ -134,14 +134,22 @@ public class SecurityConfig {
                 // Vendor self-management & product endpoints
                 .requestMatchers("/api/vendor/**").hasRole("VENDOR")
 
-                // Student & Staff browsing and complaints
+                // Student & Staff browsing, favourites, reviews, and complaints
                 .requestMatchers(HttpMethod.GET, "/api/vendors").hasAnyRole("STUDENT", "STAFF")
                 .requestMatchers("/api/products/**").hasAnyRole("STUDENT", "STAFF")
                 .requestMatchers("/api/complaints/**").hasAnyRole("STUDENT", "STAFF")
+                .requestMatchers("/api/favourites/**").hasAnyRole("STUDENT", "STAFF")
+                .requestMatchers(HttpMethod.GET, "/api/reviews/vendor/**").hasAnyRole("STUDENT", "STAFF", "ADMIN", "SUPER_ADMIN")
+                .requestMatchers("/api/reviews/**").hasAnyRole("STUDENT", "STAFF")
+
+                // Authenticated user profile management
+                .requestMatchers("/api/profile/**").authenticated()
 
                 // Vendor order endpoints (must precede /api/orders/**)
                 .requestMatchers("/api/orders/vendor/**").hasRole("VENDOR")
                 .requestMatchers(HttpMethod.PUT, "/api/orders/*/status").hasRole("VENDOR")
+                .requestMatchers(HttpMethod.PUT, "/api/orders/*/confirm-payment").hasRole("VENDOR")
+                .requestMatchers(HttpMethod.GET, "/api/orders/*/xerox-file").hasAnyRole("STUDENT", "STAFF", "VENDOR")
 
                 // Student & Staff order endpoints
                 .requestMatchers("/api/orders/**").hasAnyRole("STUDENT", "STAFF")

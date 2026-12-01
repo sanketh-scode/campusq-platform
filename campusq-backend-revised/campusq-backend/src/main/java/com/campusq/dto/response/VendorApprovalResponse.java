@@ -17,6 +17,8 @@ public class VendorApprovalResponse {
     private List<String> categories;
     private String customCategory;
     private String collegeCode;
+    private Double averageRating;
+    private Long reviewCount;
 
     public Long getVendorId() {
         return vendorId;
@@ -112,5 +114,21 @@ public class VendorApprovalResponse {
 
     public void setCollegeCode(String collegeCode) {
         this.collegeCode = collegeCode;
+    }
+
+    public Double getAverageRating() {
+        return averageRating;
+    }
+
+    public void setAverageRating(Double averageRating) {
+        this.averageRating = averageRating;
+    }
+
+    public Long getReviewCount() {
+        return reviewCount;
+    }
+
+    public void setReviewCount(Long reviewCount) {
+        this.reviewCount = reviewCount;
     }
 }

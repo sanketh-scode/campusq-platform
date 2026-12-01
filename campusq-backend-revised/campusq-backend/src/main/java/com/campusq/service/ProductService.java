@@ -1,5 +1,6 @@
 package com.campusq.service;
 
+import com.campusq.dto.request.BulkProductActionRequest;
 import com.campusq.dto.request.ProductRequest;
 import com.campusq.dto.request.ProductUpdateRequest;
 import com.campusq.dto.response.ProductResponse;
@@ -169,6 +170,35 @@ public class ProductService {
         product.setAvailable(false);
 
         productRepository.save(product);
+    }
+
+    @Transactional
+    public List<ProductResponse> bulkUpdateProducts(BulkProductActionRequest request, String vendorEmail) {
+        Vendor vendor = getApprovedVendor(vendorEmail);
+        String action = request.getAction().trim().toUpperCase(Locale.ROOT);
+        if (!List.of("ENABLE", "DISABLE", "RESTOCK").contains(action)) {
+            throw new BadRequestException("Unsupported bulk action: " + action);
+        }
+        if ("RESTOCK".equals(action) && (request.getStockDelta() == null || request.getStockDelta() <= 0)) {
+            throw new BadRequestException("Positive stockDelta is required for RESTOCK");
+        }
+
+        List<ProductResponse> updated = new java.util.ArrayList<>();
+        for (Long productId : request.getProductIds()) {
+            Product product = getOwnedActiveProduct(productId, vendor);
+            switch (action) {
+                case "ENABLE" -> product.setAvailable(true);
+                case "DISABLE" -> product.setAvailable(false);
+                case "RESTOCK" -> {
+                    if (product.getStockQuantity() != null) {
+                        product.setStockQuantity(product.getStockQuantity() + request.getStockDelta());
+                    }
+                }
+                default -> { }
+            }
+            updated.add(mapProductResponse(productRepository.save(product)));
+        }
+        return updated;
     }
 
     private void validateImageSize(String imageUrl) {

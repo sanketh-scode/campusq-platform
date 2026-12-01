@@ -85,6 +85,24 @@ public class CustomerOrder {
     @Column(length = 1000)
     private String xeroxConfig;
 
+    private Integer estimatedPrepMinutes;
+
+    private LocalDateTime estimatedReadyAt;
+
+    @Column(length = 40)
+    private String invoiceNumber;
+
+    @Column(length = 16)
+    private String pickupCode;
+
+    private LocalDateTime invoicedAt;
+
+    @Column(name = "hidden_by_student", nullable = false, columnDefinition = "TINYINT(1) NOT NULL DEFAULT 0")
+    private boolean hiddenByStudent = false;
+
+    @Column(name = "hidden_by_vendor", nullable = false, columnDefinition = "TINYINT(1) NOT NULL DEFAULT 0")
+    private boolean hiddenByVendor = false;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -240,6 +258,62 @@ public class CustomerOrder {
 
     public void setXeroxConfig(String xeroxConfig) {
         this.xeroxConfig = xeroxConfig;
+    }
+
+    public Integer getEstimatedPrepMinutes() {
+        return estimatedPrepMinutes;
+    }
+
+    public void setEstimatedPrepMinutes(Integer estimatedPrepMinutes) {
+        this.estimatedPrepMinutes = estimatedPrepMinutes;
+    }
+
+    public LocalDateTime getEstimatedReadyAt() {
+        return estimatedReadyAt;
+    }
+
+    public void setEstimatedReadyAt(LocalDateTime estimatedReadyAt) {
+        this.estimatedReadyAt = estimatedReadyAt;
+    }
+
+    public String getInvoiceNumber() {
+        return invoiceNumber;
+    }
+
+    public void setInvoiceNumber(String invoiceNumber) {
+        this.invoiceNumber = invoiceNumber;
+    }
+
+    public String getPickupCode() {
+        return pickupCode;
+    }
+
+    public void setPickupCode(String pickupCode) {
+        this.pickupCode = pickupCode;
+    }
+
+    public LocalDateTime getInvoicedAt() {
+        return invoicedAt;
+    }
+
+    public void setInvoicedAt(LocalDateTime invoicedAt) {
+        this.invoicedAt = invoicedAt;
+    }
+
+    public boolean isHiddenByStudent() {
+        return hiddenByStudent;
+    }
+
+    public void setHiddenByStudent(boolean hiddenByStudent) {
+        this.hiddenByStudent = hiddenByStudent;
+    }
+
+    public boolean isHiddenByVendor() {
+        return hiddenByVendor;
+    }
+
+    public void setHiddenByVendor(boolean hiddenByVendor) {
+        this.hiddenByVendor = hiddenByVendor;
     }
 
     public LocalDateTime getCreatedAt() {

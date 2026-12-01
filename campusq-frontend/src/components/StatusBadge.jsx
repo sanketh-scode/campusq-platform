@@ -14,7 +14,17 @@ const STATUS_CLASS = {
   DISMISSED: 'badge-muted',
 };
 
+const STATUS_LABEL = {
+  PENDING: 'Pending Acceptance',
+  AWAITING_PAYMENT: 'Order Accepted',
+  PREPARING: 'Preparing',
+  READY: 'Ready for Pickup',
+  COMPLETED: 'Completed',
+  CANCELLED: 'Cancelled',
+};
+
 export default function StatusBadge({ status }) {
   const cls = STATUS_CLASS[status] || 'badge-muted';
-  return <span className={`badge ${cls}`}>{String(status || '').replace('_', ' ')}</span>;
+  const label = STATUS_LABEL[status] || String(status || '').replace(/_/g, ' ');
+  return <span className={`badge ${cls}`}>{label}</span>;
 }

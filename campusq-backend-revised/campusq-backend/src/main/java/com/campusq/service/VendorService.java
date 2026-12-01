@@ -128,33 +128,27 @@ public class VendorService {
     public List<VendorApprovalResponse> getPendingVendors(String adminEmail) {
         AppUser admin = getCollegeAdmin(adminEmail);
 
-        return vendorRepository
-                .findByUserCollegeIdAndApprovalStatus(admin.getCollege().getId(), VendorStatus.PENDING)
-                .stream()
-                .map(this::mapVendorApprovalResponse)
-                .toList();
+        List<Vendor> vendors = vendorRepository
+                .findByUserCollegeIdAndApprovalStatus(admin.getCollege().getId(), VendorStatus.PENDING);
+        return mapVendorApprovalList(vendors);
     }
 
     @Transactional(readOnly = true)
     public List<VendorApprovalResponse> getApprovedVendors(String adminEmail) {
         AppUser admin = getCollegeAdmin(adminEmail);
 
-        return vendorRepository
-                .findByUserCollegeIdAndApprovalStatus(admin.getCollege().getId(), VendorStatus.APPROVED)
-                .stream()
-                .map(this::mapVendorApprovalResponse)
-                .toList();
+        List<Vendor> vendors = vendorRepository
+                .findByUserCollegeIdAndApprovalStatus(admin.getCollege().getId(), VendorStatus.APPROVED);
+        return mapVendorApprovalList(vendors);
     }
 
     @Transactional(readOnly = true)
     public List<VendorApprovalResponse> getAllVendorsForAdmin(String adminEmail) {
         AppUser admin = getCollegeAdmin(adminEmail);
 
-        return vendorRepository
-                .findByUserCollegeId(admin.getCollege().getId())
-                .stream()
-                .map(this::mapVendorApprovalResponse)
-                .toList();
+        List<Vendor> vendors = vendorRepository
+                .findByUserCollegeId(admin.getCollege().getId());
+        return mapVendorApprovalList(vendors);
     }
 
     @Transactional(readOnly = true)
@@ -294,8 +288,10 @@ public class VendorService {
                         VendorStatus.APPROVED
                 );
 
+        java.util.Map<Long, List<String>> categoriesByVendor = batchLoadCategoryNames(vendors);
+
         return vendors.stream()
-                .map(this::mapVendorSummaryResponse)
+                .map(v -> mapVendorSummaryResponse(v, categoriesByVendor.getOrDefault(v.getId(), List.of())))
                 .filter(v -> normalizedCategory == null
                         || v.getCategories().contains(normalizedCategory))
                 .filter(v -> normalizedSearch == null
@@ -374,6 +370,26 @@ public class VendorService {
         return admin;
     }
 
+    private java.util.Map<Long, List<String>> batchLoadCategoryNames(List<Vendor> vendors) {
+        java.util.Map<Long, List<String>> map = new java.util.HashMap<>();
+        if (vendors == null || vendors.isEmpty()) {
+            return map;
+        }
+        List<Long> ids = vendors.stream().map(Vendor::getId).toList();
+        for (VendorCategoryMapping m : mappingRepository.findByVendorIdIn(ids)) {
+            map.computeIfAbsent(m.getVendor().getId(), k -> new ArrayList<>())
+                    .add(m.getCategory().getName());
+        }
+        return map;
+    }
+
+    private List<VendorApprovalResponse> mapVendorApprovalList(List<Vendor> vendors) {
+        java.util.Map<Long, List<String>> catMap = batchLoadCategoryNames(vendors);
+        return vendors.stream()
+                .map(v -> mapVendorApprovalResponse(v, catMap.getOrDefault(v.getId(), List.of())))
+                .toList();
+    }
+
     private List<String> getCategoryNames(Long vendorId) {
         return mappingRepository.findByVendorId(vendorId)
                 .stream()
@@ -382,6 +398,10 @@ public class VendorService {
     }
 
     private VendorApprovalResponse mapVendorApprovalResponse(Vendor vendor) {
+        return mapVendorApprovalResponse(vendor, getCategoryNames(vendor.getId()));
+    }
+
+    private VendorApprovalResponse mapVendorApprovalResponse(Vendor vendor, List<String> categories) {
         VendorApprovalResponse response = new VendorApprovalResponse();
         response.setVendorId(vendor.getId());
         response.setOwnerName(vendor.getUser().getFullName());
@@ -392,13 +412,17 @@ public class VendorService {
         response.setApprovalStatus(vendor.getApprovalStatus());
         response.setAvailable(vendor.isAvailable());
         response.setActive(vendor.getUser().isActive());
-        response.setCategories(getCategoryNames(vendor.getId()));
+        response.setCategories(categories);
         response.setCustomCategory(vendor.getCustomCategory());
-        response.setCollegeCode(vendor.getUser().getCollege().getCollegeCode());
+        response.setCollegeCode(vendor.getUser().getCollege() != null ? vendor.getUser().getCollege().getCollegeCode() : null);
         return response;
     }
 
     private VendorSummaryResponse mapVendorSummaryResponse(Vendor vendor) {
+        return mapVendorSummaryResponse(vendor, getCategoryNames(vendor.getId()));
+    }
+
+    private VendorSummaryResponse mapVendorSummaryResponse(Vendor vendor, List<String> categories) {
         VendorSummaryResponse response = new VendorSummaryResponse();
         response.setVendorId(vendor.getId());
         response.setShopName(vendor.getShopName());
@@ -406,11 +430,11 @@ public class VendorService {
         response.setLocation(vendor.getLocation());
         response.setApprovalStatus(vendor.getApprovalStatus());
         response.setAvailable(vendor.isAvailable());
-        response.setCategories(getCategoryNames(vendor.getId()));
+        response.setCategories(categories);
         response.setCustomCategory(vendor.getCustomCategory());
         response.setQrCodeImage(vendor.getQrCodeImage());
         response.setShopImage(vendor.getShopImage());
-        response.setCollegeCode(vendor.getUser().getCollege().getCollegeCode());
+        response.setCollegeCode(vendor.getUser().getCollege() != null ? vendor.getUser().getCollege().getCollegeCode() : null);
         return response;
     }
 }

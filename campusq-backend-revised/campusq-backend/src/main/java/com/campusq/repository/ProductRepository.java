@@ -37,7 +37,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @Query("""
         SELECT p FROM Product p
-        JOIN p.vendor v
+        JOIN FETCH p.vendor v
         WHERE v.user.college.id = :collegeId
         AND v.approvalStatus = :status
         AND v.available = true
@@ -51,7 +51,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @Query("""
         SELECT p FROM Product p
-        JOIN p.vendor v
+        JOIN FETCH p.vendor v
         WHERE v.id = :vendorId
         AND v.user.college.id = :collegeId
         AND v.approvalStatus = :status

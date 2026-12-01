@@ -1,3 +1,5 @@
+import React from 'react';
+
 const API_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/+$/, '');
 
@@ -10,7 +12,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiRequest(path, { method = 'GET', body, auth = true } = {}) {
+export async function apiRequest(
+  path,
+  { method = 'GET', body, auth = true, responseType = 'json' } = {}
+) {
   const headers = {};
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -38,6 +43,10 @@ export async function apiRequest(path, { method = 'GET', body, auth = true } = {
 
   if (response.status === 204) {
     return null;
+  }
+
+  if (responseType === 'text' && response.ok) {
+    return response.text();
   }
 
   let data = null;
@@ -74,6 +83,12 @@ export const campusqApi = {
   registerVendor: (payload) =>
     apiRequest('/api/vendors/register', { method: 'POST', body: payload, auth: false }),
 
+  // Profile & Account Settings
+  getProfile: () => apiRequest('/api/profile'),
+  updateProfile: (payload) => apiRequest('/api/profile', { method: 'PUT', body: payload }),
+  changePassword: (payload) =>
+    apiRequest('/api/profile/password', { method: 'PUT', body: payload }),
+
   // Notifications
   getNotifications: () => apiRequest('/api/notifications'),
   getUnreadNotificationCount: () => apiRequest('/api/notifications/unread-count'),
@@ -83,6 +98,8 @@ export const campusqApi = {
     apiRequest('/api/notifications/read-all', { method: 'PATCH' }),
 
   // Super Admin
+  getSuperAdminAnalytics: () => apiRequest('/api/super-admin/analytics'),
+  getSuperAdminAuditLogs: () => apiRequest('/api/super-admin/audit-logs'),
   getAllColleges: () => apiRequest('/api/super-admin/colleges'),
   createCollege: (payload) =>
     apiRequest('/api/super-admin/colleges', { method: 'POST', body: payload }),
@@ -97,6 +114,7 @@ export const campusqApi = {
     apiRequest(`/api/super-admin/admins/${adminId}`, { method: 'DELETE' }),
 
   // College Admin
+  getAdminOverview: () => apiRequest('/api/admin/overview'),
   getAdminAllVendors: () => apiRequest('/api/admin/vendors'),
   getAdminPendingVendors: () => apiRequest('/api/admin/vendors/pending'),
   getAdminApprovedVendors: () => apiRequest('/api/admin/vendors/approved'),
@@ -109,6 +127,12 @@ export const campusqApi = {
   getAdminComplaints: () => apiRequest('/api/admin/complaints'),
   updateComplaint: (complaintId, payload) =>
     apiRequest(`/api/admin/complaints/${complaintId}`, { method: 'PUT', body: payload }),
+  getAdminUsers: () => apiRequest('/api/admin/users'),
+  updateAdminUserStatus: (userId, active) =>
+    apiRequest(`/api/admin/users/${userId}/status`, { method: 'PATCH', body: { active } }),
+  getAdminAuditLogs: () => apiRequest('/api/admin/audit-logs'),
+  exportAdminOrdersCsv: () =>
+    apiRequest('/api/admin/reports/export', { responseType: 'text' }),
 
   // Vendor
   getVendorProfile: () => apiRequest('/api/vendor/profile'),
@@ -124,13 +148,33 @@ export const campusqApi = {
     }),
   deleteProduct: (productId) =>
     apiRequest(`/api/vendor/products/${productId}`, { method: 'DELETE' }),
+  bulkUpdateProducts: (payload) =>
+    apiRequest('/api/vendor/products/bulk', { method: 'PATCH', body: payload }),
   getVendorOrders: () => apiRequest('/api/orders/vendor/orders'),
-  updateOrderStatus: (orderId, status) =>
-    apiRequest(`/api/orders/${orderId}/status`, { method: 'PUT', body: { status } }),
+  clearVendorOrderHistory: () =>
+    apiRequest('/api/orders/vendor/history', { method: 'DELETE' }),
+  downloadOrderXeroxFile: (orderId) => apiRequest(`/api/orders/${orderId}/xerox-file`),
+  updateOrderStatus: (orderId, status, estimatedPrepMinutes = null) =>
+    apiRequest(`/api/orders/${orderId}/status`, {
+      method: 'PUT',
+      body: estimatedPrepMinutes ? { status, estimatedPrepMinutes } : { status },
+    }),
+  confirmOrderPayment: (orderId) =>
+    apiRequest(`/api/orders/${orderId}/confirm-payment`, { method: 'PUT' }),
+  verifyPickupByVendor: (payload) =>
+    apiRequest('/api/orders/vendor/verify-pickup', { method: 'POST', body: payload }),
   verifyStaffMember: (studentId, isStaff) =>
     apiRequest(`/api/orders/vendor/verify-staff/${studentId}`, {
       method: 'PUT',
       body: { isStaff },
+    }),
+  getVendorAnalytics: (range = '7d') =>
+    apiRequest(`/api/vendor/analytics?range=${encodeURIComponent(range)}`),
+  getMyVendorReviews: () => apiRequest('/api/vendor/reviews'),
+  replyToVendorReview: (reviewId, reply) =>
+    apiRequest(`/api/vendor/reviews/${reviewId}/reply`, {
+      method: 'PUT',
+      body: { reply },
     }),
 
   // Student & Staff
@@ -152,7 +196,18 @@ export const campusqApi = {
   completeOrderByStudent: (orderId) =>
     apiRequest(`/api/orders/${orderId}/complete`, { method: 'PUT' }),
   getMyOrders: () => apiRequest('/api/orders/my-orders'),
+  getOrderById: (orderId) => apiRequest(`/api/orders/${orderId}`),
   cancelOrder: (orderId) => apiRequest(`/api/orders/${orderId}/cancel`, { method: 'PUT' }),
+  clearMyOrderHistory: () =>
+    apiRequest('/api/orders/my-orders/history', { method: 'DELETE' }),
   submitComplaint: (payload) => apiRequest('/api/complaints', { method: 'POST', body: payload }),
   getMyComplaints: () => apiRequest('/api/complaints/my'),
+  getFavourites: () => apiRequest('/api/favourites'),
+  toggleVendorFavourite: (vendorId) =>
+    apiRequest(`/api/favourites/vendors/${vendorId}`, { method: 'POST' }),
+  toggleProductFavourite: (productId) =>
+    apiRequest(`/api/favourites/products/${productId}`, { method: 'POST' }),
+  submitReview: (payload) => apiRequest('/api/reviews', { method: 'POST', body: payload }),
+  getVendorReviews: (vendorId) => apiRequest(`/api/reviews/vendor/${vendorId}`),
+  getMyReviewedOrders: () => apiRequest('/api/reviews/my'),
 };

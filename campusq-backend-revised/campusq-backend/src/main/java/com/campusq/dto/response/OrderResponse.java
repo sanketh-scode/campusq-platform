@@ -16,6 +16,8 @@ public class OrderResponse {
     private LocalDate tokenDate;
     private Long vendorId;
     private String vendorName;
+    private String vendorLocation;
+    private String collegeName;
     private Long studentId;
     private String studentName;
     private boolean staffOrder;
@@ -30,7 +32,14 @@ public class OrderResponse {
     private String xeroxFileName;
     private String xeroxFileType;
     private String xeroxFileData;
+    private boolean hasXeroxFile;
     private String xeroxConfig;
+    private Integer estimatedPrepMinutes;
+    private LocalDateTime estimatedReadyAt;
+    private String invoiceNumber;
+    private String pickupCode;
+    private boolean reviewed;
+    private LocalDateTime invoicedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private List<OrderItemResponse> items;
@@ -190,12 +199,84 @@ public class OrderResponse {
         this.xeroxFileData = xeroxFileData;
     }
 
+    public boolean isHasXeroxFile() {
+        return hasXeroxFile;
+    }
+
+    public void setHasXeroxFile(boolean hasXeroxFile) {
+        this.hasXeroxFile = hasXeroxFile;
+    }
+
     public String getXeroxConfig() {
         return xeroxConfig;
     }
 
     public void setXeroxConfig(String xeroxConfig) {
         this.xeroxConfig = xeroxConfig;
+    }
+
+    public String getVendorLocation() {
+        return vendorLocation;
+    }
+
+    public void setVendorLocation(String vendorLocation) {
+        this.vendorLocation = vendorLocation;
+    }
+
+    public String getCollegeName() {
+        return collegeName;
+    }
+
+    public void setCollegeName(String collegeName) {
+        this.collegeName = collegeName;
+    }
+
+    public Integer getEstimatedPrepMinutes() {
+        return estimatedPrepMinutes;
+    }
+
+    public void setEstimatedPrepMinutes(Integer estimatedPrepMinutes) {
+        this.estimatedPrepMinutes = estimatedPrepMinutes;
+    }
+
+    public LocalDateTime getEstimatedReadyAt() {
+        return estimatedReadyAt;
+    }
+
+    public void setEstimatedReadyAt(LocalDateTime estimatedReadyAt) {
+        this.estimatedReadyAt = estimatedReadyAt;
+    }
+
+    public String getInvoiceNumber() {
+        return invoiceNumber;
+    }
+
+    public void setInvoiceNumber(String invoiceNumber) {
+        this.invoiceNumber = invoiceNumber;
+    }
+
+    public String getPickupCode() {
+        return pickupCode;
+    }
+
+    public void setPickupCode(String pickupCode) {
+        this.pickupCode = pickupCode;
+    }
+
+    public boolean isReviewed() {
+        return reviewed;
+    }
+
+    public void setReviewed(boolean reviewed) {
+        this.reviewed = reviewed;
+    }
+
+    public LocalDateTime getInvoicedAt() {
+        return invoicedAt;
+    }
+
+    public void setInvoicedAt(LocalDateTime invoicedAt) {
+        this.invoicedAt = invoicedAt;
     }
 
     public LocalDateTime getCreatedAt() {

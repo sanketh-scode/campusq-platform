@@ -46,6 +46,19 @@ export function AuthProvider({ children }) {
     return sessionUser;
   };
 
+  const updateUserSession = (partial) => {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...partial };
+      try {
+        sessionStorage.setItem('campusq_user', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const login = async (email, password) => {
     const data = await campusqApi.login({ email, password });
     return persistSession(data);
@@ -72,7 +85,14 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, login, loginWithGoogle, completeGoogleRegistration, logout }}
+      value={{
+        user,
+        login,
+        loginWithGoogle,
+        completeGoogleRegistration,
+        updateUserSession,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>

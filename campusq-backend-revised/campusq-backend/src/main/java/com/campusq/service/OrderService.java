@@ -29,7 +29,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +42,8 @@ import java.util.TreeMap;
 public class OrderService {
 
     private static final int MAX_XEROX_PAYLOAD_LENGTH = 3_000_000;
+    private static final String PICKUP_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final SecureRandom PICKUP_RANDOM = new SecureRandom();
 
     private final UserRepository userRepository;
     private final CustomerOrderRepository customerOrderRepository;
@@ -131,6 +136,7 @@ public class OrderService {
         order.setTotalAmount(totalAmount);
         order.setStatus(OrderStatus.PENDING);
         order.setPaymentStatus(PaymentStatus.UNPAID);
+        order.setPickupCode(generatePickupCode());
         order.setStaffOrder(student.getRole() == Role.STAFF);
         order.setSpecialNote(
                 request.getSpecialNote() != null && !request.getSpecialNote().isBlank()
@@ -254,9 +260,9 @@ public class OrderService {
         }
 
         return customerOrderRepository
-                .findByStudentEmailOrderByCreatedAtDesc(studentEmail)
+                .findByStudentEmailAndHiddenByStudentFalseOrderByCreatedAtDesc(studentEmail)
                 .stream()
-                .map(this::mapOrderResponse)
+                .map(o -> mapOrderResponse(o, false))
                 .toList();
     }
 
@@ -269,7 +275,7 @@ public class OrderService {
             throw new ForbiddenException("You cannot access another user's order");
         }
 
-        return mapOrderResponse(order);
+        return mapOrderResponse(order, true);
     }
 
     @Transactional(readOnly = true)
@@ -277,10 +283,33 @@ public class OrderService {
         Vendor vendor = getApprovedVendorForOrders(vendorEmail);
 
         return customerOrderRepository
-                .findByVendorUserEmailOrderByCreatedAtDesc(vendor.getUser().getEmail())
+                .findByVendorUserEmailAndHiddenByVendorFalseOrderByCreatedAtDesc(vendor.getUser().getEmail())
                 .stream()
-                .map(this::mapOrderResponse)
+                .map(o -> mapOrderResponse(o, false))
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, String> getOrderXeroxFile(Long orderId, String requesterEmail) {
+        CustomerOrder order = customerOrderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        boolean isStudent = order.getStudent() != null && order.getStudent().getEmail().equals(requesterEmail);
+        boolean isVendor = order.getVendor() != null && order.getVendor().getUser() != null
+                && order.getVendor().getUser().getEmail().equals(requesterEmail);
+        if (!isStudent && !isVendor) {
+            throw new ForbiddenException("You are not authorized to download this file");
+        }
+
+        if (order.getXeroxFileData() == null || order.getXeroxFileData().isBlank()) {
+            throw new ResourceNotFoundException("No Xerox document attached to this order");
+        }
+
+        return Map.of(
+                "fileName", order.getXeroxFileName() != null ? order.getXeroxFileName() : "xerox-file",
+                "fileType", order.getXeroxFileType() != null ? order.getXeroxFileType() : "application/octet-stream",
+                "fileData", order.getXeroxFileData()
+        );
     }
 
     @Transactional
@@ -288,6 +317,15 @@ public class OrderService {
             Long orderId,
             String vendorEmail,
             OrderStatus newStatus) {
+        return updateOrderStatus(orderId, vendorEmail, newStatus, null);
+    }
+
+    @Transactional
+    public OrderResponse updateOrderStatus(
+            Long orderId,
+            String vendorEmail,
+            OrderStatus newStatus,
+            Integer estimatedPrepMinutes) {
 
         Vendor vendor = getApprovedVendorForOrders(vendorEmail);
 
@@ -320,10 +358,19 @@ public class OrderService {
             );
         }
 
+        if (estimatedPrepMinutes != null && estimatedPrepMinutes > 0
+                && (newStatus == OrderStatus.AWAITING_PAYMENT || newStatus == OrderStatus.PREPARING)) {
+            order.setEstimatedPrepMinutes(estimatedPrepMinutes);
+            order.setEstimatedReadyAt(LocalDateTime.now().plusMinutes(estimatedPrepMinutes));
+        }
+
         if (newStatus == OrderStatus.PREPARING && order.getPaymentMethod() == PaymentMethod.ONLINE_UPI) {
             order.setPaymentStatus(PaymentStatus.PAID);
-        } else if (newStatus == OrderStatus.COMPLETED && order.getPaymentStatus() != PaymentStatus.PAID) {
-            order.setPaymentStatus(PaymentStatus.PAID);
+        } else if (newStatus == OrderStatus.COMPLETED) {
+            if (order.getPaymentStatus() != PaymentStatus.PAID) {
+                order.setPaymentStatus(PaymentStatus.PAID);
+            }
+            generateInvoiceIfNeeded(order);
         }
 
         if (newStatus == OrderStatus.CANCELLED) {
@@ -336,6 +383,76 @@ public class OrderService {
         sendOrderStatusNotification(updatedOrder);
 
         return mapOrderResponse(updatedOrder);
+    }
+
+    @Transactional
+    public OrderResponse confirmPaymentByVendor(Long orderId, String vendorEmail) {
+        Vendor vendor = getApprovedVendorForOrders(vendorEmail);
+
+        CustomerOrder order = customerOrderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        if (!order.getVendor().getId().equals(vendor.getId())) {
+            throw new ForbiddenException("You cannot confirm payment for another vendor's order");
+        }
+
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new BadRequestException("Cannot confirm payment for a cancelled order");
+        }
+
+        order.setPaymentStatus(PaymentStatus.PAID);
+        if (order.getPaymentMethod() == null) {
+            order.setPaymentMethod(PaymentMethod.ONLINE_UPI);
+        }
+        CustomerOrder saved = customerOrderRepository.save(order);
+
+        notificationService.notifyUser(
+                order.getStudent(),
+                "Payment Confirmed — Token #" + order.getTokenNumber(),
+                vendor.getShopName() + " confirmed your payment for Order #" + order.getId() + ".",
+                order.getId()
+        );
+
+        return mapOrderResponse(saved);
+    }
+
+    @Transactional
+    public int clearMyOrderHistory(String studentEmail) {
+        AppUser student = userRepository.findByEmail(studentEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+
+        if (student.getRole() != Role.STUDENT && student.getRole() != Role.STAFF) {
+            throw new ForbiddenException("Only students or staff can clear their order history");
+        }
+
+        List<CustomerOrder> pastOrders = customerOrderRepository
+                .findByStudentEmailAndHiddenByStudentFalseAndStatusIn(
+                        studentEmail,
+                        List.of(OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+                );
+
+        for (CustomerOrder order : pastOrders) {
+            order.setHiddenByStudent(true);
+        }
+        customerOrderRepository.saveAll(pastOrders);
+        return pastOrders.size();
+    }
+
+    @Transactional
+    public int clearVendorOrderHistory(String vendorEmail) {
+        Vendor vendor = getApprovedVendorForOrders(vendorEmail);
+
+        List<CustomerOrder> pastOrders = customerOrderRepository
+                .findByVendorUserEmailAndHiddenByVendorFalseAndStatusIn(
+                        vendor.getUser().getEmail(),
+                        List.of(OrderStatus.COMPLETED, OrderStatus.CANCELLED)
+                );
+
+        for (CustomerOrder order : pastOrders) {
+            order.setHiddenByVendor(true);
+        }
+        customerOrderRepository.saveAll(pastOrders);
+        return pastOrders.size();
     }
 
     @Transactional
@@ -355,6 +472,7 @@ public class OrderService {
         if (order.getPaymentStatus() != PaymentStatus.PAID) {
             order.setPaymentStatus(PaymentStatus.PAID);
         }
+        generateInvoiceIfNeeded(order);
 
         CustomerOrder saved = customerOrderRepository.save(order);
 
@@ -438,13 +556,76 @@ public class OrderService {
         }
     }
 
+    @Transactional
+    public OrderResponse verifyPickupByVendor(Long orderId, String pickupCode, String vendorEmail) {
+        Vendor vendor = getApprovedVendorForOrders(vendorEmail);
+        String normalizedCode = pickupCode == null ? "" : pickupCode.trim().toUpperCase(java.util.Locale.ROOT);
+        if (normalizedCode.isBlank()) {
+            throw new BadRequestException("Pickup verification code is required");
+        }
+
+        CustomerOrder order;
+        if (orderId != null) {
+            order = customerOrderRepository.findByIdForUpdate(orderId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        } else {
+            order = customerOrderRepository.findFirstByVendorIdAndPickupCodeIgnoreCaseOrderByCreatedAtDesc(vendor.getId(), normalizedCode)
+                    .orElseThrow(() -> new ResourceNotFoundException("No matching order found for pickup code " + normalizedCode));
+            order = customerOrderRepository.findByIdForUpdate(order.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        }
+
+        if (!order.getVendor().getId().equals(vendor.getId())) {
+            throw new ForbiddenException("You cannot verify pickup for another vendor's order");
+        }
+
+        if (order.getPickupCode() == null || !order.getPickupCode().equalsIgnoreCase(normalizedCode)) {
+            throw new BadRequestException("Incorrect pickup verification code");
+        }
+
+        if (order.getStatus() != OrderStatus.READY) {
+            throw new BadRequestException("Order must be READY for pickup verification (current: " + order.getStatus() + ")");
+        }
+
+        order.setStatus(OrderStatus.COMPLETED);
+        if (order.getPaymentStatus() != PaymentStatus.PAID) {
+            order.setPaymentStatus(PaymentStatus.PAID);
+        }
+        generateInvoiceIfNeeded(order);
+
+        CustomerOrder saved = customerOrderRepository.save(order);
+        sendOrderStatusNotification(saved);
+        return mapOrderResponse(saved);
+    }
+
+    private String generatePickupCode() {
+        StringBuilder sb = new StringBuilder(6);
+        for (int i = 0; i < 6; i++) {
+            sb.append(PICKUP_CHARS.charAt(PICKUP_RANDOM.nextInt(PICKUP_CHARS.length())));
+        }
+        return sb.toString();
+    }
+
+    private void generateInvoiceIfNeeded(CustomerOrder order) {
+        if (order.getInvoiceNumber() == null || order.getInvoiceNumber().isBlank()) {
+            String datePart = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+            order.setInvoiceNumber("INV-" + datePart + "-" + String.format("%04d", order.getId()));
+        }
+        if (order.getInvoicedAt() == null) {
+            order.setInvoicedAt(LocalDateTime.now());
+        }
+    }
+
     private void sendOrderStatusNotification(CustomerOrder order) {
         String title;
         String message;
         switch (order.getStatus()) {
             case AWAITING_PAYMENT -> {
                 title = "Order Accepted — Token #" + order.getTokenNumber();
-                message = order.getVendor().getShopName() + " accepted your order! Please scan the QR code or choose COD to proceed.";
+                String prepSuffix = order.getEstimatedPrepMinutes() != null
+                        ? " Estimated prep time: " + order.getEstimatedPrepMinutes() + " mins."
+                        : "";
+                message = order.getVendor().getShopName() + " accepted your order!" + prepSuffix + " Please scan the QR code or choose COD to proceed.";
             }
             case PREPARING -> {
                 title = "Preparing — Token #" + order.getTokenNumber();
@@ -560,12 +741,20 @@ public class OrderService {
     }
 
     private OrderResponse mapOrderResponse(CustomerOrder order) {
+        return mapOrderResponse(order, true);
+    }
+
+    private OrderResponse mapOrderResponse(CustomerOrder order, boolean includeLargeMedia) {
         OrderResponse response = new OrderResponse();
         response.setOrderId(order.getId());
         response.setTokenNumber(order.getTokenNumber());
         response.setTokenDate(order.getTokenDate());
         response.setVendorId(order.getVendor().getId());
         response.setVendorName(order.getVendor().getShopName());
+        response.setVendorLocation(order.getVendor().getLocation());
+        if (order.getVendor().getUser() != null && order.getVendor().getUser().getCollege() != null) {
+            response.setCollegeName(order.getVendor().getUser().getCollege().getCollegeName());
+        }
         response.setStudentId(order.getStudent().getId());
         response.setStudentName(order.getStudent().getFullName());
         response.setStaffOrder(order.isStaffOrder());
@@ -575,18 +764,31 @@ public class OrderService {
         response.setPaymentMethod(order.getPaymentMethod());
         response.setPaymentStatus(order.getPaymentStatus());
         response.setPaymentReference(order.getPaymentReference());
-        response.setVendorQrCodeImage(order.getVendor().getQrCodeImage());
+        boolean needsQrNow = includeLargeMedia
+                || order.getStatus() == OrderStatus.AWAITING_PAYMENT
+                || (order.getStatus() == OrderStatus.READY && order.getPaymentStatus() != PaymentStatus.PAID);
+        response.setVendorQrCodeImage(needsQrNow ? order.getVendor().getQrCodeImage() : null);
         response.setSpecialNote(order.getSpecialNote());
         response.setXeroxFileName(order.getXeroxFileName());
         response.setXeroxFileType(order.getXeroxFileType());
-        response.setXeroxFileData(order.getXeroxFileData());
+        boolean hasFile = order.getXeroxFileData() != null && !order.getXeroxFileData().isBlank();
+        response.setHasXeroxFile(hasFile);
+        response.setXeroxFileData(includeLargeMedia ? order.getXeroxFileData() : null);
         response.setXeroxConfig(order.getXeroxConfig());
+        response.setEstimatedPrepMinutes(order.getEstimatedPrepMinutes());
+        response.setEstimatedReadyAt(order.getEstimatedReadyAt());
+        response.setInvoiceNumber(order.getInvoiceNumber());
+        response.setPickupCode(order.getPickupCode());
+        response.setInvoicedAt(order.getInvoicedAt());
         response.setCreatedAt(order.getCreatedAt());
         response.setUpdatedAt(order.getUpdatedAt());
 
         List<OrderItemResponse> responseItems = new ArrayList<>();
         for (OrderItem item : order.getOrderItems()) {
             OrderItemResponse itemResponse = new OrderItemResponse();
+            if (item.getProduct() != null) {
+                itemResponse.setProductId(item.getProduct().getId());
+            }
             itemResponse.setProductName(item.getProductName());
             itemResponse.setUnitPrice(item.getUnitPrice());
             itemResponse.setQuantity(item.getQuantity());

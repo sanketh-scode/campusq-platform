@@ -1,6 +1,7 @@
 
 package com.campusq.controller;
 
+import com.campusq.dto.request.BulkProductActionRequest;
 import com.campusq.dto.request.ProductRequest;
 import com.campusq.dto.request.ProductUpdateRequest;
 import com.campusq.dto.response.ProductResponse;
@@ -93,4 +94,13 @@ public ResponseEntity<Void> deleteProduct(
 
     return ResponseEntity.noContent().build();
 }
+
+    @PatchMapping("/bulk")
+    public ResponseEntity<List<ProductResponse>> bulkUpdateProducts(
+            @Valid @RequestBody BulkProductActionRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(
+                productService.bulkUpdateProducts(request, authentication.getName())
+        );
+    }
 }

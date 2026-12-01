@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { campusqApi } from '../api/apiClient';
+import { EyeIcon, ShieldIcon, UserIcon } from '../components/Icons';
 
 export default function StudentRegisterPage() {
   const navigate = useNavigate();
   const [colleges, setColleges] = useState([]);
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState({
     fullName: '',
     email: '',
@@ -46,8 +48,18 @@ export default function StudentRegisterPage() {
 
   return (
     <div className="auth-bg">
-      <div className="auth-card-glass" style={{ maxWidth: 470 }}>
-        <h1 style={{ margin: '0 0 4px', fontSize: '1.45rem' }}>Student / Staff Registration</h1>
+      <div className="auth-card-glass" style={{ maxWidth: 480 }}>
+        <div className="row-between" style={{ marginBottom: 8 }}>
+          <Link to="/" className="row-gap" style={{ gap: 8, textDecoration: 'none', color: 'var(--text)' }}>
+            <span className="brand-badge" style={{ width: 28, height: 28, fontSize: '0.85rem' }}>Q</span>
+            <strong>CampusQ</strong>
+          </Link>
+          <Link to="/login" className="admin-subtle-link">
+            Sign in
+          </Link>
+        </div>
+
+        <h1 style={{ margin: '6px 0 4px', fontSize: '1.45rem' }}>Student / Staff Registration</h1>
         <p className="muted" style={{ margin: '0 0 18px' }}>
           Select your role and college to start pre-ordering across campus
         </p>
@@ -62,7 +74,9 @@ export default function StudentRegisterPage() {
               className={`role-option ${form.role === 'STUDENT' ? 'active' : ''}`}
               onClick={() => setForm({ ...form, role: 'STUDENT' })}
             >
-              <span className="role-option-title">🎓 Student</span>
+              <span className="role-option-title">
+                <UserIcon size={15} /> Student
+              </span>
               <span className="role-option-sub">Standard campus account</span>
             </button>
             <button
@@ -70,14 +84,17 @@ export default function StudentRegisterPage() {
               className={`role-option ${form.role === 'STAFF' ? 'active' : ''}`}
               onClick={() => setForm({ ...form, role: 'STAFF' })}
             >
-              <span className="role-option-title">🪪 Staff Member</span>
+              <span className="role-option-title">
+                <ShieldIcon size={15} /> Staff Member
+              </span>
               <span className="role-option-sub">Verified by vendor on 1st order</span>
             </button>
           </div>
 
           <div className="form-group">
-            <label>Full Name</label>
+            <label htmlFor="reg-name">Full Name</label>
             <input
+              id="reg-name"
               className="input"
               value={form.fullName}
               onChange={(e) => setForm({ ...form, fullName: e.target.value })}
@@ -87,8 +104,9 @@ export default function StudentRegisterPage() {
           </div>
 
           <div className="form-group">
-            <label>Email</label>
+            <label htmlFor="reg-email">Email</label>
             <input
+              id="reg-email"
               type="email"
               className="input"
               value={form.email}
@@ -99,20 +117,33 @@ export default function StudentRegisterPage() {
           </div>
 
           <div className="form-group">
-            <label>Password (min 8 characters)</label>
-            <input
-              type="password"
-              className="input"
-              minLength={8}
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-              required
-            />
+            <label htmlFor="reg-pass">Password (min 8 characters)</label>
+            <div className="password-wrap">
+              <input
+                id="reg-pass"
+                type={showPassword ? 'text' : 'password'}
+                className="input"
+                style={{ paddingRight: 38 }}
+                minLength={8}
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                required
+              />
+              <button
+                type="button"
+                className="password-toggle-btn"
+                onClick={() => setShowPassword((s) => !s)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                <EyeIcon size={17} off={showPassword} />
+              </button>
+            </div>
           </div>
 
           <div className="form-group">
-            <label>College</label>
+            <label htmlFor="reg-college">College</label>
             <select
+              id="reg-college"
               className="select"
               value={form.collegeCode}
               onChange={(e) => setForm({ ...form, collegeCode: e.target.value })}

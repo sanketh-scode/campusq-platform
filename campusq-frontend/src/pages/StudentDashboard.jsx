@@ -1,19 +1,55 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import DashboardShell from '../components/DashboardShell';
 import StatusBadge from '../components/StatusBadge';
+import InvoiceModal from '../components/InvoiceModal';
+import ConfirmModal from '../components/ConfirmModal';
+import PickupQrBadge from '../components/PickupQrBadge';
+import ProfileSettingsPanel from '../components/ProfileSettingsPanel';
+import { RateOrderModal, VendorReviewsModal } from '../components/StudentReviewsModal';
 import { campusqApi } from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { SAMPLE_TEMPLATES, fileToBase64DataUrl } from '../data/sampleCatalog';
+import {
+  AlertIcon,
+  BagIcon,
+  BellIcon,
+  CartIcon,
+  CheckIcon,
+  ClockIcon,
+  CloseIcon,
+  FileTextIcon,
+  HeartIcon,
+  HomeIcon,
+  MapPinIcon,
+  MessageIcon,
+  PenIcon,
+  PrinterIcon,
+  QrIcon,
+  RefreshIcon,
+  SparklesIcon,
+  StarIcon,
+  StoreIcon,
+  TrashIcon,
+  UploadIcon,
+  UserIcon,
+  UtensilsIcon,
+} from '../components/Icons';
 
 const CATEGORY_TABS = [
-  { key: 'CANTEEN', label: 'Canteen', icon: '🍽️', cover: '/cat-canteen.jpg' },
-  { key: 'STATIONERY', label: 'Stationery', icon: '✏️', cover: '/cat-stationery.jpg' },
-  { key: 'XEROX', label: 'Xerox', icon: '🖨️', cover: '/cat-xerox.jpg' },
-  { key: 'OTHER', label: 'Other', icon: '✨', cover: '/cat-stationery.jpg' },
-  { key: 'ALL', label: 'All Shops', icon: '🏪', cover: '/cat-canteen.jpg' },
+  { key: 'CANTEEN', label: 'Canteen', icon: <UtensilsIcon size={16} />, cover: '/cat-canteen.jpg' },
+  { key: 'STATIONERY', label: 'Stationery', icon: <PenIcon size={16} />, cover: '/cat-stationery.jpg' },
+  { key: 'XEROX', label: 'Xerox', icon: <PrinterIcon size={16} />, cover: '/cat-xerox.jpg' },
+  { key: 'OTHER', label: 'Other', icon: <SparklesIcon size={16} />, cover: '/cat-stationery.jpg' },
+  { key: 'ALL', label: 'All Shops', icon: <StoreIcon size={16} />, cover: '/cat-canteen.jpg' },
 ];
 
-const ORDER_STEPS = ['PENDING', 'AWAITING_PAYMENT', 'PREPARING', 'READY', 'COMPLETED'];
+const ORDER_STEPS = [
+  { key: 'AWAITING_PAYMENT', label: '1. Order Accepted' },
+  { key: 'PREPARING', label: '2. Preparing' },
+  { key: 'READY', label: '3. Ready for Pickup' },
+  { key: 'COMPLETED', label: '4. Completed' },
+];
 const ALL_SAMPLE_ITEMS = Object.values(SAMPLE_TEMPLATES).flat();
 
 function getProductImage(product) {
@@ -59,9 +95,12 @@ function getHeroMeta(catKey) {
 
 export default function StudentDashboard() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const [navTab, setNavTab] = useState('HOME');
   const [category, setCategory] = useState('CANTEEN');
   const [searchQuery, setSearchQuery] = useState('');
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [globalResults, setGlobalResults] = useState([]);
   const [stockFilter, setStockFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('DEFAULT');
 
@@ -71,12 +110,16 @@ export default function StudentDashboard() {
   const [orders, setOrders] = useState([]);
   const [complaints, setComplaints] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [favourites, setFavourites] = useState({
+    vendorIds: [],
+    productIds: [],
+    vendors: [],
+    products: [],
+  });
 
-  // Cart State
   const [cart, setCart] = useState({ vendorId: null, vendorName: '', vendorCategories: [], items: [] });
   const [specialNote, setSpecialNote] = useState('');
 
-  // Xerox Studio State
   const [xerox, setXerox] = useState({
     productId: '',
     fileName: '',
@@ -95,21 +138,23 @@ export default function StudentDashboard() {
     finishing: [],
   });
 
-  // Payment Modal State
   const [payModalOrder, setPayModalOrder] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('ONLINE_UPI');
   const [paymentReference, setPaymentReference] = useState('');
 
-  // Complaint Modal State
   const [complaintVendor, setComplaintVendor] = useState(null);
   const [complaintOrderId, setComplaintOrderId] = useState('');
   const [complaintSubject, setComplaintSubject] = useState('');
   const [complaintMessage, setComplaintMessage] = useState('');
 
+  const [reviewsModalVendor, setReviewsModalVendor] = useState(null);
+  const [rateOrderTarget, setRateOrderTarget] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
+
+  const [orderFilter, setOrderFilter] = useState('ALL');
+  const [invoiceOrder, setInvoiceOrder] = useState(null);
   const [latestOrder, setLatestOrder] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
 
   const loadVendorProducts = async (vendor) => {
     if (!vendor) {
@@ -123,19 +168,19 @@ export default function StudentDashboard() {
       if (list.length > 0) {
         setXerox((prev) => ({
           ...prev,
-          productId: prev.productId && list.some((p) => String(p.id) === String(prev.productId))
-            ? prev.productId
-            : String(list[0].id),
+          productId:
+            prev.productId && list.some((p) => String(p.id) === String(prev.productId))
+              ? prev.productId
+              : String(list[0].id),
         }));
       }
     } catch (err) {
-      setError(err.message);
+      showToast(err.message, 'error');
     }
   };
 
   const loadVendorsForCategory = async (activeCat = category, query = '') => {
     setLoading(true);
-    setError('');
     try {
       const catParam = activeCat === 'ALL' ? null : activeCat;
       const vendData = await campusqApi.browseVendors(catParam, query);
@@ -143,7 +188,8 @@ export default function StudentDashboard() {
       setVendors(list);
 
       if (list.length > 0) {
-        const nextVendor = list[0];
+        const keep = selectedVendor && list.find((v) => v.vendorId === selectedVendor.vendorId);
+        const nextVendor = keep || list[0];
         setSelectedVendor(nextVendor);
         await loadVendorProducts(nextVendor);
       } else {
@@ -156,18 +202,22 @@ export default function StudentDashboard() {
         }
       }
     } catch (err) {
-      setError(err.message);
+      showToast(err.message, 'error');
     } finally {
       setLoading(false);
     }
   };
 
-  const loadOrders = async () => {
+  const loadOrders = async (silent = false) => {
     try {
       const data = await campusqApi.getMyOrders();
       setOrders(data || []);
+      if (latestOrder) {
+        const refreshedLatest = (data || []).find((o) => o.orderId === latestOrder.orderId);
+        if (refreshedLatest) setLatestOrder(refreshedLatest);
+      }
     } catch (err) {
-      setError(err.message);
+      if (!silent) showToast(err.message, 'error');
     }
   };
 
@@ -189,6 +239,15 @@ export default function StudentDashboard() {
     }
   };
 
+  const loadFavourites = async () => {
+    try {
+      const data = await campusqApi.getFavourites();
+      if (data) setFavourites(data);
+    } catch {
+      // Ignore
+    }
+  };
+
   useEffect(() => {
     loadVendorsForCategory(category, '');
   }, [category]);
@@ -197,41 +256,68 @@ export default function StudentDashboard() {
     loadOrders();
     loadComplaints();
     loadNotifications();
+    loadFavourites();
+    const timer = setInterval(() => {
+      if (!document.hidden) loadOrders(true);
+    }, 25000);
+    return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const q = globalSearch.trim();
+    if (!q) {
+      setGlobalResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await campusqApi.getAllCollegeProducts(q);
+        setGlobalResults(res || []);
+      } catch {
+        setGlobalResults([]);
+      }
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [globalSearch]);
 
   const handleSelectVendor = async (vendor) => {
     setSelectedVendor(vendor);
-    setError('');
     await loadVendorProducts(vendor);
   };
 
-  const updateCartQty = (product, delta) => {
-    setError('');
+  const handleToggleFavVendor = async (vendorId) => {
+    try {
+      const res = await campusqApi.toggleVendorFavourite(vendorId);
+      showToast(res.favourited ? 'Added shop to favourites.' : 'Removed shop from favourites.', 'info');
+      loadFavourites();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const handleToggleFavProduct = async (productId) => {
+    try {
+      const res = await campusqApi.toggleProductFavourite(productId);
+      showToast(res.favourited ? 'Saved item to favourites.' : 'Removed item from favourites.', 'info');
+      loadFavourites();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  const applyCartAddition = (product, delta) => {
     const vendorCats =
       selectedVendor?.vendorId === product.vendorId
         ? selectedVendor.categories || []
         : vendors.find((v) => v.vendorId === product.vendorId)?.categories || [];
 
     setCart((prev) => {
-      if (prev.vendorId && prev.vendorId !== product.vendorId && prev.items.length > 0) {
-        const confirmSwitch = window.confirm(
-          `Your cart has items from ${prev.vendorName}. Clear cart and start an order from ${product.vendorName}?`
-        );
-        if (!confirmSwitch) return prev;
-        return {
-          vendorId: product.vendorId,
-          vendorName: product.vendorName,
-          vendorCategories: vendorCats,
-          items: delta > 0 ? [{ product, quantity: delta }] : [],
-        };
-      }
-
       const existing = prev.items.find((i) => i.product.id === product.id);
       let nextItems;
       if (existing) {
         const nextQty = existing.quantity + delta;
         if (product.stockQuantity !== null && nextQty > product.stockQuantity) {
-          setError(`Only ${product.stockQuantity} left in stock for ${product.name}.`);
+          showToast(`Only ${product.stockQuantity} left in stock for ${product.name}.`, 'error');
           return prev;
         }
         nextItems =
@@ -242,7 +328,7 @@ export default function StudentDashboard() {
               );
       } else if (delta > 0) {
         if (product.stockQuantity !== null && product.stockQuantity < delta) {
-          setError(`${product.name} is out of stock.`);
+          showToast(`${product.name} is out of stock.`, 'error');
           return prev;
         }
         nextItems = [...prev.items, { product, quantity: delta }];
@@ -259,6 +345,28 @@ export default function StudentDashboard() {
     });
   };
 
+  const updateCartQty = (product, delta) => {
+    if (cart.vendorId && cart.vendorId !== product.vendorId && cart.items.length > 0 && delta > 0) {
+      setConfirmState({
+        title: 'Switch Cart Shop?',
+        message: `Your cart has items from ${cart.vendorName}. Clear cart and start an order from ${product.vendorName}?`,
+        confirmLabel: 'Switch Shop',
+        variant: 'primary',
+        onConfirm: () => {
+          setConfirmState(null);
+          setCart({
+            vendorId: product.vendorId,
+            vendorName: product.vendorName,
+            vendorCategories: [],
+            items: [{ product, quantity: delta }],
+          });
+        },
+      });
+      return;
+    }
+    applyCartAddition(product, delta);
+  };
+
   const getCartQty = (productId) =>
     cart.items.find((i) => i.product.id === productId)?.quantity || 0;
 
@@ -271,7 +379,6 @@ export default function StudentDashboard() {
   const handleXeroxFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setError('');
     try {
       const dataUrl = await fileToBase64DataUrl(file);
       const sizeKb = Math.max(1, Math.round(file.size / 1024));
@@ -284,7 +391,7 @@ export default function StudentDashboard() {
         fileSizeLabel: sizeLabel,
       }));
     } catch (err) {
-      setError(err.message);
+      showToast(err.message, 'error');
     }
   };
 
@@ -303,8 +410,6 @@ export default function StudentDashboard() {
   const handlePlaceCartOrder = async (e) => {
     e.preventDefault();
     if (!cart.vendorId || cart.items.length === 0) return;
-    setError('');
-    setSuccess('');
 
     try {
       const created = await campusqApi.placeOrder({
@@ -313,32 +418,31 @@ export default function StudentDashboard() {
         specialNote: specialNote.trim() || null,
       });
       setLatestOrder(created);
-      setSuccess(
-        `Order placed! Token #${created.tokenNumber} generated. Once ${created.vendorName} accepts, you can scan & pay.`
+      showToast(
+        `Order placed! Token #${created.tokenNumber} generated for ${created.vendorName}.`,
+        'success'
       );
       setCart({ vendorId: null, vendorName: '', vendorCategories: [], items: [] });
       setSpecialNote('');
-      await loadOrders();
+      await loadOrders(true);
       if (selectedVendor) await loadVendorProducts(selectedVendor);
     } catch (err) {
-      setError(err.message);
+      showToast(err.message, 'error');
     }
   };
 
   const handlePlaceXeroxOrder = async (e) => {
     e.preventDefault();
     if (!selectedVendor) {
-      setError('No open Xerox shop selected.');
+      showToast('No open Xerox shop selected.', 'error');
       return;
     }
     const chosenProduct =
       products.find((p) => String(p.id) === String(xerox.productId)) || products[0];
     if (!chosenProduct) {
-      setError('This Xerox shop has no printing service item listed yet.');
+      showToast('This Xerox shop has no printing service item listed yet.', 'error');
       return;
     }
-    setError('');
-    setSuccess('');
 
     const rangeLabel =
       xerox.pageMode === 'ALL' ? 'All Pages' : `Pages ${xerox.pageStart}–${xerox.pageEnd}`;
@@ -356,8 +460,9 @@ export default function StudentDashboard() {
         xeroxConfig: xeroxSummary,
       });
       setLatestOrder(created);
-      setSuccess(
-        `Xerox order placed! Token #${created.tokenNumber} sent to ${created.vendorName}.`
+      showToast(
+        `Xerox order placed! Token #${created.tokenNumber} sent to ${created.vendorName}.`,
+        'success'
       );
       setSpecialNote('');
       setXerox((prev) => ({
@@ -368,64 +473,139 @@ export default function StudentDashboard() {
         fileSizeLabel: '',
         copies: 1,
       }));
-      await loadOrders();
+      await loadOrders(true);
       setNavTab('ORDERS');
     } catch (err) {
-      setError(err.message);
+      showToast(err.message, 'error');
     }
   };
 
   const handleSubmitPayment = async (e) => {
     e.preventDefault();
     if (!payModalOrder) return;
-    setError('');
-    setSuccess('');
     try {
       const updated = await campusqApi.submitOrderPayment(payModalOrder.orderId, {
         paymentMethod,
         paymentReference: paymentMethod === 'ONLINE_UPI' ? paymentReference : null,
       });
-      setSuccess(
-        `Payment details sent for Token #${updated.tokenNumber}. Vendor will confirm and start preparing!`
+      showToast(
+        `Payment details sent for Token #${updated.tokenNumber}. Vendor will confirm shortly.`,
+        'success'
       );
       setPayModalOrder(null);
       setPaymentReference('');
-      loadOrders();
+      loadOrders(true);
     } catch (err) {
-      setError(err.message);
+      showToast(err.message, 'error');
     }
   };
 
   const handleCompleteOrder = async (orderId) => {
-    setError('');
-    setSuccess('');
     try {
       const done = await campusqApi.completeOrderByStudent(orderId);
-      setSuccess(`Order #${done.orderId} (Token #${done.tokenNumber}) marked as COMPLETED!`);
-      loadOrders();
+      showToast(`Order #${done.orderId} (Token #${done.tokenNumber}) marked COMPLETED!`, 'success');
+      loadOrders(true);
     } catch (err) {
-      setError(err.message);
+      showToast(err.message, 'error');
     }
   };
 
-  const handleCancelOrder = async (orderId) => {
-    if (!window.confirm('Cancel this order and restore stock?')) return;
-    setError('');
-    setSuccess('');
+  const handleClearHistory = () => {
+    const historyCount = orders.filter(
+      (o) => o.status === 'COMPLETED' || o.status === 'CANCELLED'
+    ).length;
+    if (historyCount === 0) return;
+
+    setConfirmState({
+      title: 'Clear Order History',
+      message: `Clear ${historyCount} completed/cancelled order(s) from My Orders? Active orders will stay visible.`,
+      confirmLabel: 'Clear History',
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          const res = await campusqApi.clearMyOrderHistory();
+          showToast(res.message || 'Order history cleared.', 'success');
+          loadOrders(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      },
+    });
+  };
+
+  const handleReorder = async (order) => {
     try {
-      const cancelled = await campusqApi.cancelOrder(orderId);
-      setSuccess(`Order #${cancelled.orderId} cancelled and stock restored.`);
-      loadOrders();
+      const vendorProducts = await campusqApi.getVendorProductsForStudent(order.vendorId);
+      const nextItems = [];
+      const skipped = [];
+
+      for (const item of order.items || []) {
+        const match = (vendorProducts || []).find(
+          (p) =>
+            (item.productId && p.id === item.productId) ||
+            (p.name || '').toLowerCase() === (item.productName || '').toLowerCase()
+        );
+        if (!match || !match.available) {
+          skipped.push(item.productName);
+          continue;
+        }
+        if (match.stockQuantity !== null && match.stockQuantity <= 0) {
+          skipped.push(`${item.productName} (out of stock)`);
+          continue;
+        }
+        const qty =
+          match.stockQuantity !== null
+            ? Math.min(item.quantity, match.stockQuantity)
+            : item.quantity;
+        nextItems.push({ product: match, quantity: qty });
+      }
+
+      if (nextItems.length === 0) {
+        showToast(`None of the items from Order #${order.orderId} are currently available.`, 'error');
+        return;
+      }
+
+      setCart({
+        vendorId: order.vendorId,
+        vendorName: order.vendorName,
+        vendorCategories: [],
+        items: nextItems,
+      });
+      setNavTab('HOME');
+      showToast(
+        `Loaded ${nextItems.length} item(s) from ${order.vendorName} into your cart.` +
+          (skipped.length > 0 ? ` Skipped: ${skipped.join(', ')}.` : ''),
+        'success'
+      );
+      setTimeout(() => {
+        document.getElementById('student-cart-panel')?.scrollIntoView({ behavior: 'smooth' });
+      }, 100);
     } catch (err) {
-      setError(err.message);
+      showToast(err.message || 'Unable to reorder from this vendor right now.', 'error');
     }
+  };
+
+  const handleCancelOrder = (orderId) => {
+    setConfirmState({
+      title: 'Cancel Order',
+      message: 'Cancel this order and restore product stock?',
+      confirmLabel: 'Cancel Order',
+      onConfirm: async () => {
+        setConfirmState(null);
+        try {
+          const cancelled = await campusqApi.cancelOrder(orderId);
+          showToast(`Order #${cancelled.orderId} cancelled and stock restored.`, 'success');
+          loadOrders(true);
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      },
+    });
   };
 
   const handleSubmitComplaint = async (e) => {
     e.preventDefault();
     if (!complaintVendor) return;
-    setError('');
-    setSuccess('');
     try {
       await campusqApi.submitComplaint({
         vendorId: complaintVendor.vendorId,
@@ -433,25 +613,26 @@ export default function StudentDashboard() {
         subject: complaintSubject,
         message: complaintMessage,
       });
-      setSuccess(`Complaint sent to your College Admin regarding ${complaintVendor.shopName}.`);
+      showToast(`Complaint sent to College Admin regarding ${complaintVendor.shopName}.`, 'success');
       setComplaintVendor(null);
       setComplaintOrderId('');
       setComplaintSubject('');
       setComplaintMessage('');
       loadComplaints();
     } catch (err) {
-      setError(err.message);
+      showToast(err.message, 'error');
     }
   };
 
   const filteredProducts = useMemo(() => {
-    let list = [...products];
+    let list = globalSearch.trim() ? [...globalResults] : [...products];
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       list = list.filter(
         (p) =>
           (p.name || '').toLowerCase().includes(q) ||
-          (p.description || '').toLowerCase().includes(q)
+          (p.description || '').toLowerCase().includes(q) ||
+          (p.vendorName || '').toLowerCase().includes(q)
       );
     }
     if (stockFilter === 'IN_STOCK') {
@@ -463,7 +644,7 @@ export default function StudentDashboard() {
       list.sort((a, b) => Number(b.price) - Number(a.price));
     }
     return list;
-  }, [products, searchQuery, stockFilter, sortBy]);
+  }, [products, globalResults, globalSearch, searchQuery, stockFilter, sortBy]);
 
   const activeOrdersCount = orders.filter(
     (o) => !['COMPLETED', 'CANCELLED'].includes(o.status)
@@ -471,12 +652,13 @@ export default function StudentDashboard() {
   const unreadNotifsCount = notifications.filter((n) => !n.read).length;
 
   const navItems = [
-    { key: 'HOME', icon: '🏠', label: 'Home' },
-    { key: 'ORDERS', icon: '🛍️', label: 'My Orders', badge: activeOrdersCount },
-    { key: 'CART', icon: '🛒', label: 'Cart', badge: cartItemCount },
-    { key: 'NOTIFICATIONS', icon: '🔔', label: 'Notifications', badge: unreadNotifsCount },
-    { key: 'COMPLAINTS', icon: '💬', label: 'Help & Support', badge: complaints.length },
-    { key: 'PROFILE', icon: '👤', label: 'Profile' },
+    { key: 'HOME', icon: <HomeIcon size={17} />, label: 'Browse' },
+    { key: 'ORDERS', icon: <BagIcon size={17} />, label: 'My Orders', badge: activeOrdersCount },
+    { key: 'FAVOURITES', icon: <HeartIcon size={17} />, label: 'Favourites', badge: favourites.vendorIds.length + favourites.productIds.length },
+    { key: 'CART', icon: <CartIcon size={17} />, label: 'Cart', badge: cartItemCount },
+    { key: 'NOTIFICATIONS', icon: <BellIcon size={17} />, label: 'Alerts', badge: unreadNotifsCount },
+    { key: 'COMPLAINTS', icon: <MessageIcon size={17} />, label: 'Support', badge: complaints.length },
+    { key: 'PROFILE', icon: <UserIcon size={17} />, label: 'Profile' },
   ];
 
   const heroMeta = getHeroMeta(category);
@@ -501,45 +683,54 @@ export default function StudentDashboard() {
           return;
         }
         setNavTab(k);
-        if (k === 'ORDERS') loadOrders();
+        if (k === 'ORDERS') loadOrders(true);
         if (k === 'NOTIFICATIONS') loadNotifications();
         if (k === 'COMPLAINTS') loadComplaints();
+        if (k === 'FAVOURITES') loadFavourites();
       }}
-      greeting={`Welcome back, ${firstName} 👋`}
-      subtitle="Order from campus canteen, stationery, or xerox services."
-      roleLabel={user?.role === 'STAFF' ? '★ Role: Staff Priority' : 'Role: Student / Staff'}
+      greeting={`Welcome back, ${firstName}`}
+      subtitle="Pre-order from campus canteen, stationery, or xerox shops."
+      roleLabel={user?.role === 'STAFF' ? 'Staff Priority' : 'Student Portal'}
+      globalSearchProps={{
+        placeholder: 'Search all campus shops & items...',
+        value: globalSearch,
+        onChange: (val) => {
+          setGlobalSearch(val);
+          if (navTab !== 'HOME' && val.trim()) setNavTab('HOME');
+        },
+      }}
       extraHeaderSlot={
         <button
           type="button"
           className="btn btn-outline btn-sm"
           onClick={() => {
             loadVendorsForCategory(category, '');
-            loadOrders();
+            loadOrders(true);
+            loadFavourites();
           }}
         >
-          ↻ Refresh
+          <RefreshIcon size={14} />
+          <span>Refresh</span>
         </button>
       }
     >
       {user?.staffStatusNotice && (
         <div className="alert alert-warning">{user.staffStatusNotice}</div>
       )}
-      {error && <div className="alert alert-error">{error}</div>}
-      {success && <div className="alert alert-success">{success}</div>}
 
-      {latestOrder && navTab === 'HOME' && (
+      {latestOrder && navTab === 'HOME' && !['COMPLETED', 'CANCELLED'].includes(latestOrder.status) && (
         <div
           className="card"
           style={{
             marginBottom: 16,
-            borderColor: '#99f6e4',
-            background: '#e6f4f1',
+            borderColor: 'var(--primary-border)',
+            background: 'var(--primary-soft)',
           }}
         >
           <div className="row-between">
             <div className="row-gap">
-              <div className="token-box">
-                <span className="token-label">Token</span>
+              <div className="token-box" style={{ background: 'var(--surface)' }}>
+                <span className="token-label">Live Token</span>
                 <span className="token-num">#{latestOrder.tokenNumber}</span>
               </div>
               <div>
@@ -547,13 +738,15 @@ export default function StudentDashboard() {
                   {latestOrder.vendorName} • ₹{Number(latestOrder.totalAmount).toFixed(2)}
                 </div>
                 <div className="muted">
-                  Status: <strong>{latestOrder.status.replace('_', ' ')}</strong> — Pay once
-                  vendor accepts.
+                  Status: <StatusBadge status={latestOrder.status} />
+                  {latestOrder.pickupCode && latestOrder.status === 'READY'
+                    ? ` • Pickup Pass: ${latestOrder.pickupCode}`
+                    : ''}
                 </div>
               </div>
             </div>
-            <button className="btn btn-primary btn-sm" onClick={() => setNavTab('ORDERS')}>
-              Track &amp; Pay →
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setNavTab('ORDERS')}>
+              Track &amp; Pay
             </button>
           </div>
         </div>
@@ -570,9 +763,10 @@ export default function StudentDashboard() {
                 onClick={() => {
                   setCategory(cat.key);
                   setSearchQuery('');
+                  setGlobalSearch('');
                 }}
               >
-                <span>{cat.icon}</span>
+                {cat.icon}
                 <span>{cat.label}</span>
               </button>
             ))}
@@ -593,15 +787,13 @@ export default function StudentDashboard() {
                     className="hero-shop-select"
                     value={selectedVendor?.vendorId || ''}
                     onChange={(e) => {
-                      const found = vendors.find(
-                        (v) => String(v.vendorId) === e.target.value
-                      );
+                      const found = vendors.find((v) => String(v.vendorId) === e.target.value);
                       if (found) handleSelectVendor(found);
                     }}
                   >
                     {vendors.map((v) => (
                       <option key={v.vendorId} value={v.vendorId}>
-                        📍 {v.shopName} ({v.location})
+                        {v.shopName} ({v.location})
                       </option>
                     ))}
                   </select>
@@ -610,19 +802,49 @@ export default function StudentDashboard() {
                 )}
 
                 {selectedVendor && (
-                  <button
-                    type="button"
-                    className="hero-shop-select"
-                    onClick={() => setComplaintVendor(selectedVendor)}
-                  >
-                    ⚠ Report Issue
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="hero-shop-select"
+                      onClick={() => setReviewsModalVendor(selectedVendor)}
+                    >
+                      <StarIcon size={14} filled />
+                      <span>
+                        {selectedVendor.reviewCount > 0
+                          ? `${selectedVendor.averageRating} (${selectedVendor.reviewCount})`
+                          : 'Reviews'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hero-shop-select"
+                      onClick={() => handleToggleFavVendor(selectedVendor.vendorId)}
+                    >
+                      <HeartIcon
+                        size={14}
+                        filled={favourites.vendorIds.includes(selectedVendor.vendorId)}
+                      />
+                      <span>
+                        {favourites.vendorIds.includes(selectedVendor.vendorId)
+                          ? 'Saved'
+                          : 'Save Shop'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="hero-shop-select"
+                      onClick={() => setComplaintVendor(selectedVendor)}
+                    >
+                      <AlertIcon size={14} />
+                      <span>Report Issue</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>
           </section>
 
-          {vendors.length > 1 && (
+          {vendors.length > 1 && !globalSearch.trim() && (
             <div className="shop-chip-strip">
               {vendors.map((v) => (
                 <button
@@ -631,16 +853,30 @@ export default function StudentDashboard() {
                   className={`shop-chip ${selectedVendor?.vendorId === v.vendorId ? 'active' : ''}`}
                   onClick={() => handleSelectVendor(v)}
                 >
-                  <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>🏪 {v.shopName}</div>
-                  <div className="muted" style={{ fontSize: '0.74rem' }}>📍 {v.location}</div>
+                  <div className="row-between" style={{ gap: 10 }}>
+                    <strong style={{ fontSize: '0.88rem' }}>{v.shopName}</strong>
+                    {v.reviewCount > 0 && (
+                      <span className="star-row" style={{ fontSize: '0.76rem' }}>
+                        <StarIcon size={12} filled />
+                        {v.averageRating}
+                      </span>
+                    )}
+                  </div>
+                  <div className="muted row-gap" style={{ fontSize: '0.74rem', gap: 6, marginTop: 3 }}>
+                    <MapPinIcon size={12} />
+                    <span>{v.location}</span>
+                    <span>• ~{v.estimatedWaitMinutes || 10}m wait</span>
+                  </div>
                 </button>
               ))}
             </div>
           )}
 
-          {category === 'XEROX' ? (
+          {category === 'XEROX' && !globalSearch.trim() ? (
             loading ? (
-              <p className="muted">Loading Xerox shops...</p>
+              <div className="card">
+                <div className="skeleton-line" style={{ width: '50%', height: 140 }} />
+              </div>
             ) : !selectedVendor ? (
               <div className="empty-state">
                 No open Xerox &amp; Printing vendor found in your college yet.
@@ -650,7 +886,7 @@ export default function StudentDashboard() {
                 <div className="card">
                   <h3 style={{ marginTop: 0 }}>Upload Your Document</h3>
                   <label className="dropzone-box">
-                    <span style={{ fontSize: '2rem' }}>☁️</span>
+                    <UploadIcon size={28} />
                     <strong>Click to upload PDF or Image</strong>
                     <span className="muted">PDF, PNG, JPG allowed (max 2 MB)</span>
                     <input
@@ -672,15 +908,18 @@ export default function StudentDashboard() {
                         background: 'var(--surface-muted)',
                       }}
                     >
-                      <div>
-                        <strong style={{ fontSize: '0.9rem' }}>📄 {xerox.fileName}</strong>
-                        <div className="muted" style={{ fontSize: '0.78rem' }}>
-                          {xerox.fileSizeLabel}
+                      <div className="row-gap" style={{ gap: 8 }}>
+                        <FileTextIcon size={18} />
+                        <div>
+                          <strong style={{ fontSize: '0.9rem' }}>{xerox.fileName}</strong>
+                          <div className="muted" style={{ fontSize: '0.78rem' }}>
+                            {xerox.fileSizeLabel}
+                          </div>
                         </div>
                       </div>
                       <button
                         type="button"
-                        className="btn btn-outline btn-sm"
+                        className="icon-btn"
                         onClick={() =>
                           setXerox((prev) => ({
                             ...prev,
@@ -690,8 +929,9 @@ export default function StudentDashboard() {
                             fileSizeLabel: '',
                           }))
                         }
+                        aria-label="Remove file"
                       >
-                        ✕
+                        <CloseIcon size={14} />
                       </button>
                     </div>
                   )}
@@ -907,20 +1147,20 @@ export default function StudentDashboard() {
                     className="row-between"
                     style={{
                       background: 'var(--primary-soft)',
-                      border: '1px solid #99f6e4',
+                      border: '1px solid var(--primary-border)',
                       borderRadius: 12,
                       padding: '12px 14px',
                       marginBottom: 14,
                     }}
                   >
                     <div>
-                      <strong style={{ color: '#0f766e' }}>Estimated Price</strong>
+                      <strong style={{ color: 'var(--primary)' }}>Estimated Price</strong>
                       <div className="muted" style={{ fontSize: '0.78rem' }}>
                         {xerox.copies} × ₹
                         {selectedXeroxProduct ? Number(selectedXeroxProduct.price).toFixed(2) : '0.00'}
                       </div>
                     </div>
-                    <strong style={{ fontSize: '1.35rem', color: '#059669' }}>
+                    <strong style={{ fontSize: '1.35rem', color: 'var(--success)' }}>
                       ₹{estimatedXeroxTotal.toFixed(2)}
                     </strong>
                   </div>
@@ -931,7 +1171,7 @@ export default function StudentDashboard() {
                     style={{ width: '100%', padding: '12px 16px' }}
                     disabled={products.length === 0}
                   >
-                    🛒 Place Xerox Order →
+                    Place Xerox Order
                   </button>
                 </div>
               </form>
@@ -939,10 +1179,25 @@ export default function StudentDashboard() {
           ) : (
             <div className="workspace-split">
               <div>
+                {globalSearch.trim() && (
+                  <div className="alert alert-success row-between" style={{ marginBottom: 12 }}>
+                    <span>
+                      Showing cross-campus search results for <strong>&ldquo;{globalSearch}&rdquo;</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => setGlobalSearch('')}
+                    >
+                      Clear Global Search
+                    </button>
+                  </div>
+                )}
+
                 <div className="shop-toolbar">
                   <input
                     className="search-input"
-                    placeholder={`Search ${category.toLowerCase()} items...`}
+                    placeholder={`Filter ${globalSearch.trim() ? 'results' : category.toLowerCase()} items...`}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
@@ -968,10 +1223,17 @@ export default function StudentDashboard() {
                 </div>
 
                 {loading ? (
-                  <p className="muted">Loading campus menu...</p>
+                  <div className="grid-products-v3">
+                    {[1, 2, 3, 4].map((k) => (
+                      <div key={k} className="card">
+                        <div className="skeleton-line" style={{ width: '100%', height: 110, marginBottom: 10 }} />
+                        <div className="skeleton-line" style={{ width: '70%' }} />
+                      </div>
+                    ))}
+                  </div>
                 ) : filteredProducts.length === 0 ? (
                   <div className="empty-state">
-                    No matching products available in this shop right now.
+                    No matching products available right now.
                   </div>
                 ) : (
                   <div className="grid-products-v3">
@@ -980,33 +1242,51 @@ export default function StudentDashboard() {
                       const outOfStock = p.stockQuantity !== null && p.stockQuantity <= 0;
                       const lowStock =
                         p.stockQuantity !== null && p.stockQuantity > 0 && p.stockQuantity <= 8;
+                      const isFav = favourites.productIds.includes(p.id);
+
                       return (
                         <div key={p.id} className="product-card-v3">
-                          {getProductImage(p) ? (
-                            <img
-                              src={getProductImage(p)}
-                              alt={p.name}
-                              className="product-img-v3"
-                            />
-                          ) : (
-                            <div
-                              className="product-img-v3"
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontSize: '2rem',
-                              }}
+                          <div className="product-img-wrap">
+                            {getProductImage(p) ? (
+                              <img
+                                src={getProductImage(p)}
+                                alt={p.name}
+                                className="product-img-v3"
+                              />
+                            ) : (
+                              <div
+                                className="product-img-v3"
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: 'var(--text-muted)',
+                                }}
+                              >
+                                <BagIcon size={32} />
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              className={`fav-floating-btn ${isFav ? 'active' : ''}`}
+                              onClick={() => handleToggleFavProduct(p.id)}
+                              title={isFav ? 'Remove from favourites' : 'Save to favourites'}
+                              aria-label="Toggle product favourite"
                             >
-                              🛒
-                            </div>
-                          )}
+                              <HeartIcon size={15} filled={isFav} />
+                            </button>
+                          </div>
 
                           <div className="product-body-v3">
                             <div>
                               <strong style={{ fontSize: '0.96rem', display: 'block' }}>
                                 {p.name}
                               </strong>
+                              {globalSearch.trim() && (
+                                <div className="muted" style={{ fontSize: '0.74rem' }}>
+                                  {p.vendorName}
+                                </div>
+                              )}
                               {p.description && (
                                 <p
                                   className="muted"
@@ -1074,16 +1354,18 @@ export default function StudentDashboard() {
                 )}
               </div>
 
-              {/* Sticky Right Cart Panel */}
               <aside id="student-cart-panel" className="sticky-panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="card">
                   <div className="row-between" style={{ marginBottom: 12 }}>
-                    <h3 style={{ margin: 0 }}>🛒 Your Cart ({cartItemCount})</h3>
+                    <h3 className="row-gap" style={{ margin: 0, gap: 7 }}>
+                      <CartIcon size={18} />
+                      <span>Your Cart ({cartItemCount})</span>
+                    </h3>
                     {cartItemCount > 0 && (
                       <button
                         type="button"
                         className="admin-subtle-link"
-                        style={{ color: 'var(--primary-hover)' }}
+                        style={{ color: 'var(--primary)' }}
                         onClick={() =>
                           setCart({ vendorId: null, vendorName: '', vendorCategories: [], items: [] })
                         }
@@ -1121,25 +1403,23 @@ export default function StudentDashboard() {
                                 ₹{Number(product.price).toFixed(0)} × {quantity}
                               </div>
                             </div>
-                            <div className="row-gap" style={{ gap: 6 }}>
-                              <div className="qty-stepper">
-                                <button type="button" onClick={() => updateCartQty(product, -1)}>
-                                  −
-                                </button>
-                                <span style={{ fontSize: '0.84rem', fontWeight: 700 }}>
-                                  {quantity}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={
-                                    product.stockQuantity !== null &&
-                                    quantity >= product.stockQuantity
-                                  }
-                                  onClick={() => updateCartQty(product, 1)}
-                                >
-                                  +
-                                </button>
-                              </div>
+                            <div className="qty-stepper">
+                              <button type="button" onClick={() => updateCartQty(product, -1)}>
+                                −
+                              </button>
+                              <span style={{ fontSize: '0.84rem', fontWeight: 700 }}>
+                                {quantity}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={
+                                  product.stockQuantity !== null &&
+                                  quantity >= product.stockQuantity
+                                }
+                                onClick={() => updateCartQty(product, 1)}
+                              >
+                                +
+                              </button>
                             </div>
                           </div>
                         ))}
@@ -1166,7 +1446,7 @@ export default function StudentDashboard() {
                         }}
                       >
                         <span>Total</span>
-                        <span style={{ fontSize: '1.15rem', color: '#059669' }}>
+                        <span style={{ fontSize: '1.15rem', color: 'var(--success)' }}>
                           ₹{cartTotal.toFixed(2)}
                         </span>
                       </div>
@@ -1176,7 +1456,7 @@ export default function StudentDashboard() {
                         className="btn btn-primary"
                         style={{ width: '100%', padding: '11px 16px' }}
                       >
-                        Place Order →
+                        Place Order
                       </button>
                     </form>
                   )}
@@ -1187,15 +1467,17 @@ export default function StudentDashboard() {
                     className="card"
                     style={{
                       background: 'var(--primary-soft)',
-                      borderColor: '#99f6e4',
+                      borderColor: 'var(--primary-border)',
                     }}
                   >
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                      Pickup Counter
-                    </div>
+                    <div className="eyebrow-label">Pickup Counter</div>
                     <div style={{ fontWeight: 800, marginTop: 2 }}>{selectedVendor.shopName}</div>
-                    <div style={{ fontSize: '0.84rem', color: '#0f766e', fontWeight: 700, marginTop: 6 }}>
-                      ⏱ Estimated Ready Time: 10 – 15 mins
+                    <div className="muted" style={{ fontSize: '0.8rem' }}>
+                      {selectedVendor.location} • {selectedVendor.activeOrderCount || 0} active order(s) in queue
+                    </div>
+                    <div className="row-gap" style={{ fontSize: '0.84rem', color: 'var(--primary)', fontWeight: 700, marginTop: 8, gap: 6 }}>
+                      <ClockIcon size={15} />
+                      <span>Est. Queue Wait: ~{selectedVendor.estimatedWaitMinutes || 10} mins</span>
                     </div>
                   </div>
                 )}
@@ -1205,117 +1487,357 @@ export default function StudentDashboard() {
         </>
       )}
 
-      {navTab === 'ORDERS' && (
-        orders.length === 0 ? (
-          <div className="empty-state">You have not placed any orders yet.</div>
-        ) : (
-          <div className="grid-2">
-            {orders.map((order) => {
-              const currentIdx = ORDER_STEPS.indexOf(order.status);
-              return (
-                <div key={order.orderId} className="card">
-                  <div className="row-between" style={{ marginBottom: 10 }}>
+      {navTab === 'FAVOURITES' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <section className="card">
+            <h3 style={{ marginTop: 0 }}>Favourite Campus Shops ({favourites.vendors.length})</h3>
+            {favourites.vendors.length === 0 ? (
+              <div className="empty-state">
+                Save your favourite campus shops from the Browse tab for quick access.
+              </div>
+            ) : (
+              <div className="grid-3">
+                {favourites.vendors.map((v) => (
+                  <div key={v.vendorId} className="card" style={{ background: 'var(--surface-muted)' }}>
+                    <div className="row-between" style={{ marginBottom: 6 }}>
+                      <strong>{v.shopName}</strong>
+                      <span className={`badge ${v.available ? 'badge-success' : 'badge-muted'}`}>
+                        {v.available ? 'OPEN' : 'CLOSED'}
+                      </span>
+                    </div>
+                    <div className="muted" style={{ fontSize: '0.82rem', marginBottom: 10 }}>
+                      {v.location} • ~{v.estimatedWaitMinutes || 10} mins
+                    </div>
                     <div className="row-gap">
-                      <div className="token-box">
-                        <span className="token-label">Token</span>
-                        <span className="token-num">#{order.tokenNumber}</span>
-                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={!v.available}
+                        onClick={() => {
+                          setCategory('ALL');
+                          setSelectedVendor(v);
+                          loadVendorProducts(v);
+                          setNavTab('HOME');
+                        }}
+                      >
+                        Open Shop
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => handleToggleFavVendor(v.vendorId)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <h3 style={{ marginTop: 0 }}>Saved Menu Items ({favourites.products.length})</h3>
+            {favourites.products.length === 0 ? (
+              <div className="empty-state">
+                Tap the heart icon on any menu item to save it here for instant reordering.
+              </div>
+            ) : (
+              <div className="grid-products-v3">
+                {favourites.products.map((p) => (
+                  <div key={p.id} className="product-card-v3">
+                    {getProductImage(p) && (
+                      <img src={getProductImage(p)} alt={p.name} className="product-img-v3" />
+                    )}
+                    <div className="product-body-v3">
                       <div>
-                        <div style={{ fontWeight: 700 }}>{order.vendorName}</div>
-                        <div className="muted" style={{ fontSize: '0.82rem' }}>
-                          Order #{order.orderId} • {order.tokenDate}
+                        <strong>{p.name}</strong>
+                        <div className="muted" style={{ fontSize: '0.78rem' }}>
+                          {p.vendorName}
                         </div>
-                        {order.staffOrder && (
-                          <span className="badge badge-staff" style={{ marginTop: 4 }}>
-                            ★ STAFF PRIORITY
-                          </span>
+                      </div>
+                      <div className="row-between">
+                        <strong>₹{Number(p.price).toFixed(0)}</strong>
+                        <div className="row-gap" style={{ gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={!p.available || (p.stockQuantity !== null && p.stockQuantity <= 0)}
+                            onClick={() => {
+                              updateCartQty(p, 1);
+                              showToast(`Added ${p.name} to cart.`, 'success');
+                            }}
+                          >
+                            + Add
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={() => handleToggleFavProduct(p.id)}
+                          >
+                            <TrashIcon size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {navTab === 'ORDERS' && (() => {
+        const newOrders = orders.filter(
+          (o) => !['COMPLETED', 'CANCELLED'].includes(o.status)
+        );
+        const previousOrders = orders.filter((o) => o.status === 'COMPLETED');
+        const cancelledOrders = orders.filter((o) => o.status === 'CANCELLED');
+        const visibleOrders =
+          orderFilter === 'NEW'
+            ? newOrders
+            : orderFilter === 'PREVIOUS'
+            ? previousOrders
+            : orderFilter === 'CANCELLED'
+            ? cancelledOrders
+            : orders;
+        const hasClearable = previousOrders.length + cancelledOrders.length > 0;
+
+        return (
+          <>
+            <div className="row-between" style={{ marginBottom: 14 }}>
+              <div className="row-gap">
+                {[
+                  { key: 'ALL', label: `All (${orders.length})` },
+                  { key: 'NEW', label: `Active (${newOrders.length})` },
+                  { key: 'PREVIOUS', label: `Completed (${previousOrders.length})` },
+                  { key: 'CANCELLED', label: `Cancelled (${cancelledOrders.length})` },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    className={`btn btn-sm ${
+                      orderFilter === f.key ? 'btn-primary' : 'btn-outline'
+                    }`}
+                    onClick={() => setOrderFilter(f.key)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                style={{ color: 'var(--danger)' }}
+                disabled={!hasClearable}
+                onClick={handleClearHistory}
+              >
+                <TrashIcon size={14} />
+                <span>Clear History ({previousOrders.length + cancelledOrders.length})</span>
+              </button>
+            </div>
+
+            {visibleOrders.length === 0 ? (
+              <div className="empty-state">No orders in this category.</div>
+            ) : (
+              <div className="grid-2">
+                {visibleOrders.map((order) => {
+                  const currentIdx = ORDER_STEPS.findIndex((s) => s.key === order.status);
+                  const readyTimeStr = order.estimatedReadyAt
+                    ? new Date(order.estimatedReadyAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : null;
+                  const placedStr = order.createdAt
+                    ? new Date(order.createdAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '';
+
+                  return (
+                    <div key={order.orderId} className="card">
+                      <div className="row-between" style={{ marginBottom: 10 }}>
+                        <div className="row-gap">
+                          <div className="token-box">
+                            <span className="token-label">Token</span>
+                            <span className="token-num">#{order.tokenNumber}</span>
+                          </div>
+                          <div>
+                            <div style={{ fontWeight: 700 }}>{order.vendorName}</div>
+                            <div className="muted" style={{ fontSize: '0.82rem' }}>
+                              Order #{order.orderId} • {order.tokenDate} {placedStr ? `at ${placedStr}` : ''}
+                            </div>
+                            {order.staffOrder && (
+                              <span className="badge badge-staff" style={{ marginTop: 4 }}>
+                                STAFF PRIORITY
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <StatusBadge status={order.status} />
+                      </div>
+
+                      {order.estimatedPrepMinutes &&
+                        !['COMPLETED', 'CANCELLED'].includes(order.status) && (
+                          <div
+                            className="alert alert-warning row-gap"
+                            style={{ padding: '7px 10px', fontSize: '0.82rem', marginBottom: 8, gap: 6 }}
+                          >
+                            <ClockIcon size={14} />
+                            <span>
+                              <strong>Est. Prep:</strong> {order.estimatedPrepMinutes} mins
+                              {readyTimeStr ? ` (Ready around ${readyTimeStr})` : ''}
+                            </span>
+                          </div>
+                        )}
+
+                      {order.status !== 'CANCELLED' && (
+                        <>
+                          {order.status === 'PENDING' && (
+                            <div className="muted" style={{ fontSize: '0.8rem', marginBottom: 4 }}>
+                              Waiting for vendor to accept your order...
+                            </div>
+                          )}
+                          <div className="stepper">
+                            {ORDER_STEPS.map((step, idx) => (
+                              <span
+                                key={step.key}
+                                className={`step-item ${
+                                  currentIdx !== -1 && idx < currentIdx
+                                    ? 'done'
+                                    : idx === currentIdx
+                                    ? 'current'
+                                    : ''
+                                }`}
+                              >
+                                {step.label}
+                              </span>
+                            ))}
+                          </div>
+                        </>
+                      )}
+
+                      {order.status === 'READY' && order.pickupCode && (
+                        <PickupQrBadge
+                          code={order.pickupCode}
+                          orderId={order.orderId}
+                          tokenNumber={order.tokenNumber}
+                        />
+                      )}
+
+                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 10 }}>
+                        {(order.items || []).map((item, idx) => (
+                          <div key={idx} className="row-between" style={{ fontSize: '0.9rem', marginBottom: 4 }}>
+                            <span>
+                              {item.productName} × {item.quantity}
+                            </span>
+                            <span>₹{Number(item.subtotal).toFixed(2)}</span>
+                          </div>
+                        ))}
+                        {order.specialNote && (
+                          <div className="muted" style={{ fontSize: '0.84rem', marginTop: 6 }}>
+                            <strong>Note:</strong> {order.specialNote}
+                          </div>
+                        )}
+                        {order.xeroxConfig && (
+                          <div className="muted" style={{ fontSize: '0.84rem', marginTop: 4 }}>
+                            <strong>Print Format:</strong> {order.xeroxConfig}{' '}
+                            {order.xeroxFileName ? `(${order.xeroxFileName})` : ''}
+                          </div>
+                        )}
+                        <div className="row-between" style={{ fontWeight: 800, marginTop: 8 }}>
+                          <span>Total • Payment: {order.paymentStatus}</span>
+                          <span>₹{Number(order.totalAmount).toFixed(2)}</span>
+                        </div>
+                      </div>
+
+                      <div className="row-gap" style={{ marginTop: 12 }}>
+                        {(order.status === 'AWAITING_PAYMENT' ||
+                          (order.status === 'READY' && order.paymentStatus !== 'PAID')) && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              setPayModalOrder(order);
+                              setPaymentMethod(order.vendorQrCodeImage ? 'ONLINE_UPI' : 'COD');
+                            }}
+                          >
+                            <QrIcon size={14} />
+                            <span>
+                              {order.status === 'READY' ? 'Pay at Pickup (QR)' : 'Pay Now (QR / COD)'}
+                            </span>
+                          </button>
+                        )}
+                        {order.status === 'READY' && (
+                          <button
+                            type="button"
+                            className="btn btn-success btn-sm"
+                            onClick={() => handleCompleteOrder(order.orderId)}
+                          >
+                            <CheckIcon size={14} />
+                            <span>Confirm Collected</span>
+                          </button>
+                        )}
+                        {(order.status === 'PENDING' || order.status === 'AWAITING_PAYMENT') && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => handleCancelOrder(order.orderId)}
+                          >
+                            Cancel Order
+                          </button>
+                        )}
+                        {order.status === 'COMPLETED' && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => setInvoiceOrder(order)}
+                            >
+                              Receipt / PDF
+                            </button>
+                            {!order.reviewed && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => setRateOrderTarget(order)}
+                              >
+                                <StarIcon size={13} filled />
+                                <span>Rate Order</span>
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {(order.status === 'COMPLETED' || order.status === 'CANCELLED') && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleReorder(order)}
+                          >
+                            <RefreshIcon size={13} />
+                            <span>Reorder</span>
+                          </button>
                         )}
                       </div>
                     </div>
-                    <StatusBadge status={order.status} />
-                  </div>
-
-                  {order.status !== 'CANCELLED' && (
-                    <div className="stepper">
-                      {ORDER_STEPS.map((step, idx) => (
-                        <span
-                          key={step}
-                          className={`step-item ${
-                            idx < currentIdx ? 'done' : idx === currentIdx ? 'current' : ''
-                          }`}
-                        >
-                          {step.replace('_', ' ')}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 8 }}>
-                    {(order.items || []).map((item, idx) => (
-                      <div key={idx} className="row-between" style={{ fontSize: '0.9rem', marginBottom: 4 }}>
-                        <span>
-                          {item.productName} × {item.quantity}
-                        </span>
-                        <span>₹{Number(item.subtotal).toFixed(2)}</span>
-                      </div>
-                    ))}
-                    {order.specialNote && (
-                      <div className="muted" style={{ fontSize: '0.84rem', marginTop: 6 }}>
-                        <strong>Note:</strong> {order.specialNote}
-                      </div>
-                    )}
-                    {order.xeroxConfig && (
-                      <div className="muted" style={{ fontSize: '0.84rem', marginTop: 4 }}>
-                        <strong>Print Format:</strong> {order.xeroxConfig}{' '}
-                        {order.xeroxFileName ? `(${order.xeroxFileName})` : ''}
-                      </div>
-                    )}
-                    <div className="row-between" style={{ fontWeight: 800, marginTop: 8 }}>
-                      <span>Total • Payment: {order.paymentStatus}</span>
-                      <span>₹{Number(order.totalAmount).toFixed(2)}</span>
-                    </div>
-                  </div>
-
-                  <div className="row-gap" style={{ marginTop: 12 }}>
-                    {order.status === 'AWAITING_PAYMENT' && (
-                      <button
-                        className="btn btn-primary btn-sm"
-                        onClick={() => {
-                          setPayModalOrder(order);
-                          setPaymentMethod(order.vendorQrCodeImage ? 'ONLINE_UPI' : 'COD');
-                        }}
-                      >
-                        💳 Pay Now (QR / COD)
-                      </button>
-                    )}
-                    {order.status === 'READY' && (
-                      <button
-                        className="btn btn-success btn-sm"
-                        onClick={() => handleCompleteOrder(order.orderId)}
-                      >
-                        ✓ Confirm Collected / Complete
-                      </button>
-                    )}
-                    {(order.status === 'PENDING' || order.status === 'AWAITING_PAYMENT') && (
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => handleCancelOrder(order.orderId)}
-                      >
-                        Cancel Order
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )
-      )}
+                  );
+                })}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {navTab === 'NOTIFICATIONS' && (
         <div className="card">
           <div className="row-between" style={{ marginBottom: 14 }}>
-            <h3 style={{ margin: 0 }}>🔔 All Notifications</h3>
+            <h3 className="row-gap" style={{ margin: 0 }}>
+              <BellIcon size={18} />
+              <span>All Notifications</span>
+            </h3>
             {unreadNotifsCount > 0 && (
               <button
                 type="button"
@@ -1330,7 +1852,7 @@ export default function StudentDashboard() {
             )}
           </div>
           {notifications.length === 0 ? (
-            <p className="muted">No notifications yet.</p>
+            <div className="empty-state">No notifications yet.</div>
           ) : (
             notifications.map((n) => (
               <div
@@ -1359,6 +1881,7 @@ export default function StudentDashboard() {
             </p>
             {vendors.length > 0 && (
               <button
+                type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() => setComplaintVendor(vendors[0])}
               >
@@ -1393,35 +1916,31 @@ export default function StudentDashboard() {
         </div>
       )}
 
-      {navTab === 'PROFILE' && (
-        <div className="card" style={{ maxWidth: 560 }}>
-          <h3 style={{ marginTop: 0 }}>👤 My Campus Profile</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div className="row-between">
-              <span className="muted">Full Name</span>
-              <strong>{user?.fullName}</strong>
-            </div>
-            <div className="row-between">
-              <span className="muted">Email</span>
-              <strong>{user?.email}</strong>
-            </div>
-            <div className="row-between">
-              <span className="muted">Role</span>
-              <span className={`badge ${user?.role === 'STAFF' ? 'badge-staff' : 'badge-primary'}`}>
-                {user?.role === 'STAFF' ? '★ STAFF PRIORITY' : user?.role}
-              </span>
-            </div>
-            <div className="row-between">
-              <span className="muted">College</span>
-              <strong>
-                {user?.collegeName} ({user?.collegeCode})
-              </strong>
-            </div>
-          </div>
-        </div>
-      )}
+      {navTab === 'PROFILE' && <ProfileSettingsPanel />}
 
-      {/* QR / COD Payment Modal */}
+      <InvoiceModal order={invoiceOrder} onClose={() => setInvoiceOrder(null)} />
+
+      <VendorReviewsModal
+        vendor={reviewsModalVendor}
+        onClose={() => setReviewsModalVendor(null)}
+      />
+
+      <RateOrderModal
+        order={rateOrderTarget}
+        onClose={() => setRateOrderTarget(null)}
+        onSubmitted={() => loadOrders(true)}
+      />
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel}
+        variant={confirmState?.variant || 'danger'}
+        onConfirm={confirmState?.onConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
+
       {payModalOrder && (
         <div className="modal-backdrop">
           <div className="modal-card">
@@ -1440,7 +1959,9 @@ export default function StudentDashboard() {
                   className={`role-option ${paymentMethod === 'ONLINE_UPI' ? 'active' : ''}`}
                   onClick={() => setPaymentMethod('ONLINE_UPI')}
                 >
-                  <span className="role-option-title">📱 Scan Shop QR (UPI)</span>
+                  <span className="role-option-title">
+                    <QrIcon size={15} /> Scan Shop QR (UPI)
+                  </span>
                   <span className="role-option-sub">Faster counter pickup</span>
                 </button>
                 <button
@@ -1448,7 +1969,7 @@ export default function StudentDashboard() {
                   className={`role-option ${paymentMethod === 'COD' ? 'active' : ''}`}
                   onClick={() => setPaymentMethod('COD')}
                 >
-                  <span className="role-option-title">💵 Cash on Delivery</span>
+                  <span className="role-option-title">Cash on Delivery</span>
                   <span className="role-option-sub">Pay at pickup counter</span>
                 </button>
               </div>
@@ -1466,6 +1987,7 @@ export default function StudentDashboard() {
                         border: '1px solid var(--border)',
                         borderRadius: 12,
                         padding: 6,
+                        background: '#fff',
                       }}
                     />
                   ) : (
@@ -1503,7 +2025,6 @@ export default function StudentDashboard() {
         </div>
       )}
 
-      {/* Raise Complaint Modal */}
       {complaintVendor && (
         <div className="modal-backdrop">
           <div className="modal-card">

@@ -16,6 +16,10 @@ public class VendorSummaryResponse {
     private String qrCodeImage;
     private String shopImage;
     private String collegeCode;
+    private Double averageRating;
+    private Long reviewCount;
+    private Long activeOrderCount;
+    private Integer estimatedWaitMinutes;
 
     public VendorSummaryResponse() {
     }
@@ -106,5 +110,37 @@ public class VendorSummaryResponse {
 
     public void setCollegeCode(String collegeCode) {
         this.collegeCode = collegeCode;
+    }
+
+    public Double getAverageRating() {
+        return averageRating;
+    }
+
+    public void setAverageRating(Double averageRating) {
+        this.averageRating = averageRating;
+    }
+
+    public Long getReviewCount() {
+        return reviewCount;
+    }
+
+    public void setReviewCount(Long reviewCount) {
+        this.reviewCount = reviewCount;
+    }
+
+    public Long getActiveOrderCount() {
+        return activeOrderCount;
+    }
+
+    public void setActiveOrderCount(Long activeOrderCount) {
+        this.activeOrderCount = activeOrderCount;
+    }
+
+    public Integer getEstimatedWaitMinutes() {
+        return estimatedWaitMinutes;
+    }
+
+    public void setEstimatedWaitMinutes(Integer estimatedWaitMinutes) {
+        this.estimatedWaitMinutes = estimatedWaitMinutes;
     }
 }

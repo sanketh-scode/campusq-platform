@@ -1,0 +1,17 @@
+{
+  "name": "CampusQ — Campus Pre-Order & Token Platform",
+  "short_name": "CampusQ",
+  "description": "Pre-order from campus canteens, xerox centers, and stationery shops with live token tracking.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

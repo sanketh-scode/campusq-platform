@@ -1,16 +1,24 @@
-
 package com.campusq.dto.response;
 
 import java.math.BigDecimal;
 
 public class OrderItemResponse {
 
+    private Long productId;
     private String productName;
     private BigDecimal unitPrice;
     private Integer quantity;
     private BigDecimal subtotal;
 
     public OrderItemResponse() {
+    }
+
+    public Long getProductId() {
+        return productId;
+    }
+
+    public void setProductId(Long productId) {
+        this.productId = productId;
     }
 
     public String getProductName() {
@@ -45,4 +53,3 @@ public class OrderItemResponse {
         this.subtotal = subtotal;
     }
 }
-

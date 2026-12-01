@@ -2,6 +2,7 @@ import React from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth, getHomePathForRole } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
+import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import StudentRegisterPage from './pages/StudentRegisterPage';
 import VendorRegisterPage from './pages/VendorRegisterPage';
@@ -17,7 +18,7 @@ export default function App() {
     <Routes>
       <Route
         path="/"
-        element={<Navigate to={user ? getHomePathForRole(user.role) : '/login'} replace />}
+        element={user ? <Navigate to={getHomePathForRole(user.role)} replace /> : <LandingPage />}
       />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register/student" element={<StudentRegisterPage />} />
